@@ -1,0 +1,315 @@
+# Dex — Diseño consolidado
+
+> **Estado**: diseño aprobado · **nombre decidido: Dex** (2026-07-25) · scaffold F0 ejecutado.
+> **Fecha**: 2026-07-25 · **Autoría**: diseño producido por workflow de 8 agentes (5 diseño
+> paralelo + 3 crítica adversarial, 24 hallazgos aplicados) y sintetizado/actualizado en sesión.
+> **Material fuente**: `research/` (prior-art, domain-model, capture, architecture, ui, critiques).
+> Producto: **Dex** · CLI: `dex` · paquetes: `@dex/*` · repo: `~/Documents/workspace/personal/dex`.
+
+---
+
+## 1. Problema y motivación
+
+Las decisiones de diseño/arquitectura/producto se toman al vuelo — chats de Teams, reuniones,
+conversaciones con el PO o con integradores externos — y no quedan registradas en ningún sitio
+consultable. Meses después afloran los trade-offs y gaps, hay que corregir a ciegas, y no hay
+forma de "volver allí y hablar con base".
+
+Tres casos reales (Casara, julio 2026) que sirven de test permanente del diseño:
+
+1. **Idempotencia de leads**: en marzo se eliminó `unique(campaignId, contactId)` sobre la
+   premisa "96,5% de re-ingestas son deliberadas del CRM". Premisa falsa + acuerdo verbal con el
+   CRM jamás registrado → restaurada el 23-07 (PR #470).
+2. **Wave identity**: el motor de automatismos usaba fechas en el nombre de campaña como
+   identidad. Decisión al vuelo → duplicados → rediseño 24-07 (PR #480).
+3. **Workaround CAMPAIGN_DAY_ENDED**: trigger que jamás se emitió; el 22-07 se pasaron 6
+   automatizaciones de pro a TASK_FINISHED en caliente. Decisión temporal + fix real aparcado,
+   sin registro consultable.
+
+**Tesis** (validada por prior art, ver `research/prior-art.md`): los ADRs mueren por fricción de
+captura + documento estático + sin vista transversal. Diferencial de este sistema: timeline
+event-sourced por decisión, evidencia de ingeniería tipada (commit/PR/work item), y captura por
+agentes IA en el flujo real. Préstamos: modelo bitemporal de Graphiti (`occurred_at`/`recorded_at`),
+estado "postponed" de Rust RFCs, Y-statements como techo de captura en caliente, campos
+`expected_outcome`/review del decision journal de Farnam Street (fase posterior).
+
+## 2. Decisiones cerradas (no reabrir)
+
+- **Forma**: app web propia. Next.js App Router + Supabase (Auth + Postgres + RLS) + Vercel.
+  Monorepo Bun. UI shadcn/ui + Tailwind v4. TypeScript estricto.
+- **Usuarios**: equipo desde el día 1. Multi-workspace (p. ej. Atlax, Personal) → proyectos →
+  decisiones. Roles `owner/admin/member/viewer`, invitaciones.
+- **Captura**: tres vías — (a) CLI usable por agentes IA, (b) pegar chat/notas con extracción IA
+  + confirmación humana, (c) formulario manual. Más la cuarta vía (Teams) en fase 3.
+- **Extracción IA opcional y sin API al inicio** *(decisión 2026-07-25)*: la extracción in-app
+  es un feature-flag activado por la presencia de `ANTHROPIC_API_KEY`; sin key, la app funciona
+  completa (solo se oculta "Paste source"). Vía alternativa a coste cero: skill de Claude Code
+  `dex-extract` sobre la suscripción existente (ver §6.3). Batch API y prompt caching quedan
+  descartados para la extracción (volumen ocasional: batch es asíncrono y el caching nunca
+  acertaría con TTL de 5 min).
+- **Código siempre en inglés** (schema, types, UI copy); prosa de docs en español.
+
+## 3. Contrato canónico (congelado — fuente única `@decis/core`)
+
+Las cuatro secciones de diseño divergían en estos contratos; esta tabla es la reconciliación.
+Cualquier implementación se corrige contra esto.
+
+| Contrato | Valor canónico |
+|---|---|
+| ID humano | `DEC-{n}`, secuencia por **workspace** (no por proyecto) |
+| Permalink canónico | `/{ws}/d/DEC-141` + uuid inmutable `/d/{uuid}`; ruta con proyecto = cortesía que redirige |
+| `decision_status` | `draft, decided, challenged, superseded, reverted, merged` |
+| `decision_event_type` | `proposed, decided, clarified, noted, implemented, consequence_observed, challenged, reaffirmed, superseded, reverted, retracted, review_extended` + `review_due` (sistema) |
+| Overlays derivados (no estados) | `review_overdue`, `no_evidence` — `review_due` NO transiciona a challenged; `challenged` se reserva a humanos |
+| `decision_type` | `architecture, product, agreement, workaround, process, other` |
+| Workaround | `type='workaround'` + CHECK `review_by IS NOT NULL` (sin boolean `is_temporary`) |
+| Relaciones | `supersedes, depends_on, conflicts_with, reinstates` |
+| Evidencia | `commit, pull_request, work_item, chat_excerpt, meeting, url, document`; `provider` como text, no enum |
+| Tokens | `dexp_` humano (alta en settings, se muestra una vez; sin device-flow en v1) · `dexw_` agente (scope `capture`, TTL 30–90 días; JAMÁS el PAT humano en sesiones de agente) |
+| Scopes de token | `capture` (único scope de `dexw_`) · `decisions:read`, `decisions:write`, `extract:run` (asignables a `dexp_`; default del CLI humano: los tres) — enmendado 2026-07-25 al detectar drift en la revisión del scaffold |
+| Candidatas IA | modelo relacional (`capture_source` + `decision_candidate`), no jsonb |
+| `confidence` | numeric 0–1 (la UI la muestra como high/med/low) |
+| Dedupe v1 | `pg_trgm` + solape de evidencia (mismo PR/commit/work item) + comparación intra-lote léxica; pgvector en fase 2 con criterio: corpus > ~500 decisiones+eventos Y fallos de recall reproducibles |
+| Búsqueda | FTS config `simple` + trigram (statements en inglés, queries en castellano) + fixture de recall en CI con los 3 casos |
+| Participantes | rol default `consulted` (nunca `decider` por defecto); contrapartes externas como entidad `external_party` (find-or-create) |
+
+## 4. Modelo de dominio
+
+```
+workspace → project → decision ─┬─ decision_event   (timeline append-only; fuente de verdad)
+                                ├─ evidence         (tipada; pinnable a evento vía FK compuesta)
+                                ├─ decision_participant (miembros Y externos vía external_party)
+                                └─ decision_relation
+inbox: capture_source → decision_candidate (pending → accepted | merged | discarded)
+```
+
+Principios y correcciones de la crítica ya incorporadas:
+
+1. **Estado = proyección del log.** `decision.status` lo materializa una función
+   `recompute_decision_status(decision_id)` que ordena eventos transicionales por
+   `(occurred_at, recorded_at, seq)` y deriva el status del último — NO máquina incremental
+   contra el estado presente. Esto hace el **backdating** seguro: eventos históricos se aceptan
+   con cualquier tipo sin pasar validación incremental (los 3 casos de Casara son registros
+   retroactivos). Render del timeline por `(occurred_at, recorded_at)`; `seq` es solo orden de
+   registro. Badge "recorded <fecha>" cuando `recorded_at − occurred_at > 7 días`.
+2. **Doble reloj bitemporal** en eventos y evidencia: `occurred_at` (mundo real, backdatable) vs
+   `recorded_at` (inserción, inmutable).
+3. **Append-only con válvulas**: sin UPDATE/DELETE de eventos (trigger + RLS sin policies de
+   UPDATE/DELETE), PERO: evento `retracted` (corregir es un acto de registro; la proyección
+   ignora retractados; la UI los muestra tachados) + función admin SECURITY DEFINER
+   `redact_event_body` / `redact_evidence_excerpt` (sustituye contenido por placeholder + sha256,
+   audita quién/cuándo — GDPR art. 17, secretos filtrados). Borrado de basura de agentes:
+   hard-delete admin si <N eventos y <24h; soft-delete el resto.
+4. **Merge de duplicados = redirección, no fusión física**: status `merged` (terminal) +
+   `decision.merged_into_id`; eventos y evidencia NO se mueven; la vista de la superviviente
+   agrega los timelines merged-in por `occurred_at` con badge de procedencia; el permalink del
+   duplicado redirige.
+5. **Identidad desacoplada de ubicación**: numeración por workspace; `project_id` = single-home
+   del timeline + tabla ligera `decision_project` para proyectos afectados adicionales (decisiones
+   de proceso/acuerdos cross-proyecto). Move intra-workspace = UPDATE de `project_id`.
+   Move cross-workspace: fuera de alcance v1 (escotilla: export/re-import).
+6. **Cadena de supersedes robusta**: al morir una sucesora, el sistema appendea `noted` en sus
+   predecesoras; la UI resuelve el banner caminando la cadena hasta la última no-terminal ("successor
+   was reverted — no current decision" si acaba en reverted); `reinstates` para "C restaura lo que
+   decía A"; `supersedes` hacia terminales permitido sin re-emitir transición (documenta linaje).
+7. **Mínimo obligatorio = título** (+ proyecto inferido). Todo lo demás es curaduría posterior.
+   Recortes v1 anti-sobre-ingeniería: `drivers`/`tradeoffs` arrays fusionados en `context`/`rationale`
+   markdown; sin `position` en alternativas; `decided_at` solo escribible por la función de
+   recompute; `expected_outcome`/`confidence`/`non_goals` explícitamente descartados de v1.
+8. **Capturas de agente nacen `draft`** con cola de triage propia (espejo del inbox, operable en
+   bulk); promoción a `decided` = gesto humano de un clic. Ante duplicado ≥ umbral, el CLI sin TTY
+   devuelve el ID existente con exit code propio y sugiere `dex event` en vez de crear.
+
+DDL de referencia completo (pre-reconciliación, corregir contra §3): `research/domain-model.md`,
+con el walkthrough de los 3 casos de Casara evento a evento.
+
+## 5. Coste y dependencia de la API de Anthropic *(añadido 2026-07-25)*
+
+Precios verificados 2026-07-25: `claude-sonnet-5` 3 $/1M input · 15 $/1M output (intro 2 $/10 $
+hasta 2026-08-31). Coste por extracción: fragmento de chat ~0,01–0,05 $; notas de reunión largas
+~0,10–0,15 $. A uso ocasional (10–20 extracciones/mes): **< 0,50 €/mes**; la recarga mínima de la
+API (5 $) cubre ~1 año. `claude-haiku-4-5` sería ~3× más barato pero peor detectando decisiones
+implícitas y acuerdos verbales → descartado como default.
+
+Implicaciones de diseño:
+
+- **Feature-flag**: la extracción in-app (UI "Paste source" + `POST /api/v1/extractions`) solo se
+  activa si `ANTHROPIC_API_KEY` está configurada. Sin key: UI oculta, endpoint responde
+  `feature_disabled`. Ninguna otra parte del sistema depende de la key.
+- **Sin Batch API** (asíncrono, incompatible con el flujo interactivo pegar→revisar) y **sin
+  prompt caching** (TTL 5 min nunca acierta con uso esporádico). Reevaluar solo si el volumen
+  cambia de orden de magnitud.
+- **Límite honesto de input en v1** (~25–30k caracteres, con error claro y guía de trocear);
+  la cola para transcripciones de 1 h queda en fase posterior.
+
+## 6. Captura (el factor crítico: si registrar cuesta, no se registra)
+
+### 6.1 CLI `dex` (interfaz de humanos Y agentes; sin MCP en v1)
+
+- El comando por defecto es capturar: `dex "<statement>" -t workaround --review-by 2026-09-01 -w "..." --link PR#470`.
+- Subcomandos: `add` (implícito), `ls`, `search`, `show`, `open`, `id`, `event` (+ atajos
+  `consequence`, `reaffirm`), `link` (auto-detección: PR#, SHA, AB#, URL, meeting:, --excerpt),
+  `relate`, `supersede` (3 escrituras, 1 comando), `retro` (fase 2), `export`, `login/token/use`.
+- Contexto cero-fricción: `.dex.toml` commiteado en cada repo → `dex "..."` sin `-p`.
+- Contrato programático: `--json` con `schema_version`, exit codes estables (0/1/2/3/4 + código
+  propio para "duplicado detectado"), `--no-input` sin TTY, `Idempotency-Key` en toda mutación.
+- Mutaciones compuestas contra funciones SQL vía RPC (transacción real) — nunca multi-request.
+- Snippet para CLAUDE.md de repos cliente (bidireccional — el payoff diario):
+  registrar decisiones al tomarlas (`dex add` → nace draft), **leer antes de tocar** áreas con
+  decisiones (`dex search`) y citar `DEC-nn` en PRs/commits.
+
+### 6.2 Extracción IA in-app (feature-flag, ver §5)
+
+Pegar texto → `capture_source` → `claude-sonnet-5` con structured outputs (schema Zod en
+`@decis/core`: statement, type, context, alternatives, participants, counterparty, occurred_at_hint,
+review_hint, supporting_quotes verbatim, confidence 0–1) → `decision_candidate` pending → inbox
+master-detail con la fuente siempre visible, keyboard-first → Confirm / Edit / **Merge into
+existing** (la candidata se vuelve evento de una decisión existente — el camino del caso
+idempotencia) / Discard con razón.
+
+Anti-atasco (crítica de adopción): candidatas `low` auto-descartadas a 7 días; `pending` expiran a
+14 días (estado recuperable, resumidas en digest); cap top-N por fuente; purga del raw a 30 días
+desde el submit, resueltas o no. Privacidad: redacción PII **por defecto** (opt-out), aviso "this
+text will be sent to Anthropic", modo process-without-storing para reuniones con terceros.
+
+### 6.3 Skill `dex-extract` — extracción vía suscripción, coste cero *(añadido 2026-07-25)*
+
+Para el operador con Claude Code (en la práctica, quien pega los transcripts): una skill del
+harness que replica la vía (b) sin API:
+
+1. Pegar el chat/notas en la sesión de Claude Code (o pasarla como fichero).
+2. El agente aplica **el mismo prompt de extracción** del diseño (mantenido en la skill,
+   sincronizado con `@decis/core` — misma definición de "decisión", mismos campos).
+3. Por cada candidata: `dex add "<statement>" --draft -t <type> --date <occurred_at_hint>`
+   + `dex link <id> --excerpt -` (las citas verbatim como evidencia `chat_excerpt`).
+4. Las capturas entran por la vía de agente: nacen `draft`, aparecen en la cola de triage, y la
+   revisión humana ocurre en la app exactamente igual que con el inbox.
+
+Diferencia operativa con la vía (b): no usa `capture_source`/`decision_candidate` (no hay API que
+persista el job) — usa el camino agente estándar (draft + triage). La dedupe la hace el CLI
+(exit code de duplicado → el agente convierte la candidata en `dex event` sobre la existente).
+
+### 6.4 Formulario manual y retro
+
+Quick-add omnipresente (⌘J, un campo obligatorio, toast con copy-link — el permalink pegable ES
+parte del gesto). Detalle = formulario de curaduría (cabecera editable genera `clarified`
+automático). Retrospectiva: v1 = `dex add --date` + `dex event` (cubre el backfill);
+`dex retro` compuesto + wizard UI en fase 2. Cuarta vía (fase 3): Teams message extension →
+`POST /api/v1/extractions`; share-links read-only por decisión (token expirable) para contrapartes
+externas sin cuenta; permalink pegado en Teams como ritual barato de validación (👍 → `reaffirmed`).
+
+## 7. Arquitectura técnica
+
+- **Monorepo Bun**: `apps/web` (Next.js: dashboard + API) + `packages/core` (Zod, enums, tipos,
+  `parseEvidenceRef()` — cero deps de Supabase/Next) + `packages/cli` + `packages/api-client`.
+- **Datos**: Supabase JS (HTTP) en el 100% del runtime — cero drivers TCP (la clase de bug del
+  pooler desaparece; la HARD RULE drizzle-pooler ni aplica). Queries complejas como funciones SQL
+  `SECURITY INVOKER` vía `rpc`. Migraciones: `supabase` CLI, SQL plano (RLS/triggers primera
+  clase); `supabase gen types` regenerado y diff-eado en CI. drizzle-kit descartado también en tooling.
+- **Tenancy/RLS**: `workspace_id NOT NULL` denormalizado en toda tabla + helper
+  `has_workspace_role(ws, min_role)` SECURITY DEFINER con `search_path` pinneado;
+  `(select auth.uid())`, `TO authenticated`, índices por `(workspace_id, …)`. Fixes de la crítica:
+  `user_profile` legible solo si se comparte workspace (`shares_workspace`); `workspace_member`
+  SELECT para rol ≥ member (los members ven a su equipo); `capture_source`/candidatas con SELECT
+  min member (viewer no ve raws). **Tests de RLS en CI** (matriz rol × tabla × cross-workspace) —
+  con un solo mantenedor es la única garantía.
+- **Mutaciones**: Server Actions (Zod de `@decis/core` → server client → RPC → `revalidatePath`).
+  Columnas derivadas (`status`, `status_changed_at`, `decided_at`, `number`) protegidas por
+  column-grants/trigger — solo escribibles por `apply_decision_event`/recompute. Numeración por
+  trigger BEFORE INSERT con row-lock.
+- **API del CLI**: Hono montado en `app/api/v1/[[...route]]/route.ts` (runtime Node). Middleware:
+  PAT (hash sha256, prefijo identificable) → JWT Supabase efímero **con scopes como claim,
+  verificados TAMBIÉN en policies** (`auth.jwt()->'scopes'`) — olvidar un check en un handler no
+  escala privilegios. Verificar día 1 que el proyecto Supabase expone el legacy JWT secret; plan B
+  documentado como ADR (clave propia third-party auth o capa service-role con authz central).
+  Rate limit fixed-window en Postgres (60 req/min; 10 req/min extractions).
+- **Auth**: Supabase Auth — email + OAuth Google y Microsoft (tenant common; el equipo vive en
+  Teams). Invitaciones con token_hash + enlace copiable; inserción de membership con admin client.
+- **Evidencia**: enlaces profundos + `parseEvidenceRef()`; hidratación de título/estado vía API de
+  GitHub/ADO solo fase 2, nunca requisito.
+- **Export/backup como feature v1** (el valor es memoria a largo plazo): `dex export` + endpoint
+  por workspace → JSONL + un markdown estilo ADR por decisión (timeline incluido; legible sin la
+  app — neutraliza lock-in) + GitHub Action semanal de `pg_dump` a storage propio (R2/B2, retención N).
+- **Entornos**: local (supabase Docker) + **un** proyecto cloud de producción en plan Pro
+  (~25 $/mes: backups diarios desde el día 1 — free tier no tiene backups y se pausa por
+  inactividad). Staging solo cuando duela; previews de Vercel contra local/producción-demo.
+- **Realtime: no en v1.** `revalidatePath` + navegación cubren la frescura a esta escala.
+- **Digest semanal push por Teams incoming webhook** (fase 2): tarjeta con overdue / challenged /
+  inbox pendiente / drafts de agente, con permalinks. Es el ÚNICO canal push fiable — Health sin
+  push es un dashboard que nadie abre. Evento `review_extended` para la acción "Extend".
+
+## 8. UI (resumen; wireframes en `research/ui.md`)
+
+| Vista | Pregunta que responde |
+|---|---|
+| Project Timeline (default) | "¿Qué decidimos sobre X? ¿Qué se movió esta semana?" — filas de 2 líneas (identidad + último evento), filtros en URL (vista filtrada pegable), hover-preview |
+| Decision Detail | "¿Por qué, quién, con qué base, qué se descartó, qué pasó después?" — 3 capas: cabecera estable / rail de evidencia+relaciones / hilo cronológico con composer. Permalink prominente |
+| Inbox candidatas | "¿Qué se decidió en ese chat que no está registrado?" — master-detail, fuente visible, keyboard-first, dedupe sugerida |
+| Triage de agentes | drafts de capturas de agente, bulk, promoción 1-clic |
+| Health / Impact | "¿Qué está en riesgo y dónde está mi munición con recibos?" — workarounds vencidos, challenged sin resolver, consequences 90d, acuerdos rancios, conflictos; acción correctora inline + "Copy as summary" (markdown pegable en Teams) |
+| Home workspace | feed cross-proyecto de eventos por día |
+| ⌘K | búsqueda global que indexa TAMBIÉN evidencia ("PR #470" encuentra la decisión) |
+
+Requisitos no negociables: estado = forma + texto + color (nunca solo color); teclado completo;
+dark mode por tokens semánticos con variantes `dark:` explícitas en badges (gotcha twMerge);
+`prefetch={false}` en filas de listas (gotcha prefetch storm); ARIA (feed/articles, aria-live).
+
+## 9. Fasificación (gates por evidencia de uso, no por calendario)
+
+- **F0 — contrato**: este documento + `@decis/core` con los enums/IDs/tokens de §3. Hecho al scaffold.
+- **F1 — walking skeleton (2-3 semanas)**: auth + invitación por enlace; 1 workspace, proyectos;
+  quick-add + timeline + detalle (eventos + evidencia + relaciones); `dex add/show/link/search/event`
+  con PAT pegado a mano; export básico + pg_dump action. **Sin API de Anthropic.**
+  **Día 1: backfill de los 3 casos de Casara** como contenido semilla — el sistema nace con su
+  mejor demo dentro.
+- **F2**: skill `dex-extract` (extracción vía suscripción) + cola de triage de agentes;
+  `dex retro`/`supersede`; dedupe trgm + solape de evidencia; digest semanal Teams webhook;
+  sección "Decisions this week" para el informe semanal; aging del inbox.
+  **Extracción in-app solo si/cuando el equipo la pida**: key de API (5 $ crédito) + flag.
+- **F3**: Health completo; Teams message extension; share-links externos; import de ADRs;
+  ⌘K completo; hidratación de evidencia; pgvector si se cumple el criterio de §3.
+- **KPI kill-switch** (4-6 semanas tras F1): *capturas por persona ≠ operador*. Si ~0 → congelar
+  inversión en superficies multi-usuario y doblar en captura vía agentes (que funciona aunque el
+  equipo no escriba).
+
+## 10. Riesgos aceptados y vigilados
+
+1. **Mono-escritor de facto** (el PO no instalará un CLI): mitigado por vía Teams (F3), permalinks
+   como ritual, share-links, y el KPI kill-switch. Asumido: el sistema es valioso incluso mono-escritor
+   si los agentes leen y citan.
+2. **Puente PAT→JWT depende del legacy JWT secret de Supabase**: verificación día 1 + plan B como ADR.
+3. **Privacidad de transcripts** (PII de leads/terceros hacia Anthropic): redacción por defecto,
+   aviso explícito, process-without-storing, redacción retroactiva (`redact_*`). Si se procesan
+   datos de clientes reales de forma habitual: DPA/ZDR antes de escalar el uso.
+4. **Un solo mantenedor**: tests de RLS en CI, export legible sin la app, backups automatizados,
+   y alcance v1 deliberadamente pequeño son las defensas estructurales.
+
+## 11. Estado de ejecución
+
+- [x] Nombre del producto/repo: **Dex** (decidido 2026-07-25).
+- [x] Scaffold F0 (2026-07-25): monorepo Bun (`@dex/core` + stubs `@dex/cli`/`@dex/api-client`),
+      el contrato de §3 como código en `packages/core` (enums, `recomputeStatus` de referencia
+      con los 3 casos de casara como spec compartida con el futuro SQL, ids, tokens,
+      `parseEvidenceRef`, schemas Zod — 31 tests verdes), migración
+      `20260725120000_tenancy.sql` (tenancy + grants explícitos + RLS) aplicada desde cero en
+      local y `supabase/tests/rls_tenancy_test.sql` con la matriz de aislamiento en **PASS**,
+      CI (`ci.yml`: lint/typecheck/test + db start + test RLS). Nota aprendida: la imagen local
+      de Supabase no aplica default privileges a `authenticated` — los GRANTs por tabla van
+      explícitos en la migración (el GRANT es el techo, RLS el filtro; sin INSERT sobre
+      `workspace`: creación solo vía RPC).
+- [x] Revisión adversarial del scaffold (2026-07-25, 3 lentes: contrato/SQL-RLS/higiene,
+      29 hallazgos — todos aplicados): `recomputeStatus` ordena por INSTANTE (`Date.parse`,
+      no comparación de strings — con offsets divergía del timestamptz de SQL), cortocircuito
+      de `merged`, resolución de cadenas de retracción, refines condicionales
+      (retracted→target, review_extended→fecha), `initialStatus` default `draft` (lado seguro
+      para agentes), parser de evidencia endurecido (dígitos ambiguos → null, fechas imposibles
+      → null), **column-grants** en la migración (decision_seq/created_by/token_hash/accepted_*
+      inalcanzables desde clientes), sin INSERT directo de membership (solo RPC/invitación),
+      trigger de signup saneado (metadata hostil no rompe el alta), EXECUTE pinneado en helpers,
+      índice de invitaciones case-insensitive, tipos de bun por paquete. Matriz RLS ampliada con
+      negativos de UPDATE/DELETE/INSERT + anon + RPC sin auth. Estado final: 38 tests verdes,
+      migración desde cero + RLS **PASS**.
+- [ ] F1 — walking skeleton (§9): auth + invitación, quick-add + timeline + detalle, `dex` real,
+      export. Primera migración de dominio (`decision`, `decision_event`, …) con
+      `recompute_decision_status` espejo byte-a-byte del reference TS de `@dex/core`.
+- [ ] Backfill de los 3 casos de Casara como contenido semilla (primer día con la app usable).
