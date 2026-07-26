@@ -15,7 +15,7 @@ export function isLocale(value: string | undefined): value is Locale {
 }
 
 /** Paths that belong to machines, not readers: never prefixed, never redirected. */
-export const UNLOCALIZED_PREFIXES = ["/api", "/auth", "/_next", "/favicon.ico"] as const;
+export const UNLOCALIZED_PREFIXES = ["/api", "/auth", "/d", "/_next", "/favicon.ico"] as const;
 
 export function isUnlocalized(pathname: string): boolean {
   return UNLOCALIZED_PREFIXES.some(

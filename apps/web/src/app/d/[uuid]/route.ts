@@ -4,7 +4,11 @@ import { createClient } from "@/lib/supabase/server";
 
 // Immutable permalink (contract §3): /d/{uuid} always resolves to the human permalink
 // /{ws}/d/DEC-n, whatever the decision has been renamed, moved or merged into since.
-// The static `d` segment wins over the `[ws]` dynamic segment, so this never collides.
+//
+// It carries no locale on purpose — a permalink that changes with the reader's language is
+// not immutable — so it sits outside the [locale] segment and is listed as unlocalized in
+// i18n/config.ts. The static `d` wins over the dynamic segment beside it, and the
+// destination is written bare, which lets the proxy land it in the reader's language.
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
