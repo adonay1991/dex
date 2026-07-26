@@ -347,6 +347,21 @@ dark mode por tokens semánticos con variantes `dark:` explícitas en badges (go
       decisiones terminales y admitía ciclos; el shape de `relations` no coincidía con lo
       que lee el CLI; carrera de idempotencia; "Revalidate" no limpiaba nunca el
       vencimiento; `vercel.json` en la raíz nunca habría registrado el cron.
+- [x] **Identidad visual + canvas de relaciones** (2026-07-26, commit `cc1049b`): la UI pasa
+      de gris por defecto a un lenguaje de ARCHIVO derivado del propio dominio — papel con
+      pauta, expediente y fecha en la marginalia, tintas archivísticas por estado, y un
+      SELLO sobreimpreso reservado a los registros cerrados (el único elemento ruidoso);
+      las retracciones se tachan como erratas. Newsreader para el registro, Geist para el
+      chrome, JetBrains Mono para los expedientes; claro primario, oscuro derivado.
+      Rediseñadas todas las superficies. **Canvas nuevo** `/{ws}/canvas` con React Flow +
+      dagre: fichas de archivo y aristas distinguibles sin depender del color
+      (`supersedes` sólida con flecha, `depends_on` discontinua, `conflicts_with` doble en
+      tinta roja y SIN flecha por simétrica, `reinstates` punteada), filtros en la URL y
+      lista textual de relaciones para quien no use ratón. Defectos encontrados MIRANDO
+      las pantallas: los embeds de FK compuesta devolvían PGRST200 y `?? []` los convertía
+      en secciones vacías (Health sin consecuencias ni conflictos, digest sin
+      consecuencias — en silencio desde el día uno); los badges de estado salían sin color
+      en toda la app; el script de tema disparaba un error de React.
 - [ ] Acciones del operador antes del despliegue real: ver `docs/OPERATOR.md` §3
       (repo remoto, proyecto Supabase cloud + Pro, Vercel, OAuth Microsoft/Google,
       webhook de Teams, `ANTHROPIC_API_KEY` si se quiere extracción in-app).
