@@ -2,6 +2,7 @@
 
 import { DECISION_TYPES } from "@dex/core";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useActionState, useEffect, useRef, useState } from "react";
 import { type ActionState, createDecision } from "@/actions/decisions";
 import { CopyLink } from "@/components/copy-link";
@@ -32,6 +33,12 @@ export function QuickAdd({
   const [open, setOpen] = useState(false);
   const [state, action, pending] = useActionState(createDecision, initial);
   const titleRef = useRef<HTMLInputElement>(null);
+  const pathname = usePathname();
+
+  // On a decision page the floating button sits on top of the rail's forms (evidence,
+  // relations, share) and capture already has a home there — the thread composer. The
+  // panel itself stays reachable with ⌘J and from any QuickAddTrigger.
+  const hideFloatingButton = /\/d\/[^/]+$/.test(pathname ?? "");
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -59,6 +66,7 @@ export function QuickAdd({
   }, [open]);
 
   if (!open) {
+    if (hideFloatingButton) return null;
     return (
       <button
         type="button"
