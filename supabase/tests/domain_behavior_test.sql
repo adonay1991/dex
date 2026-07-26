@@ -334,6 +334,38 @@ set local role authenticated;
 select set_config('request.jwt.claims',
   '{"sub":"00000000-0000-0000-0000-00000000000a","role":"authenticated"}', true);
 
+-- server-managed authorship columns are filled in by triggers, not by the client:
+-- they are outside the INSERT grants on purpose, so without the trigger every one of
+-- these inserts fails with a not-null violation.
+do $$
+declare v_ws uuid := '00000000-0000-0000-0000-00000000d0e1'; v_d uuid; v_src uuid;
+begin
+  select id into v_d from public.decision where title = 'First decision';
+
+  insert into public.evidence (workspace_id, decision_id, kind, external_ref, provider)
+  values (v_ws, v_d, 'commit', 'abc1234', 'github');
+
+  insert into public.external_party (workspace_id, name, organization)
+  values (v_ws, 'CRM integration team', 'CRM vendor');
+
+  insert into public.capture_source (workspace_id, kind, raw_text)
+  values (v_ws, 'chat_paste', 'pasted transcript')
+  returning id into v_src;
+
+  insert into public.decision_candidate
+    (workspace_id, source_id, suggested_title, source_excerpt, confidence)
+  values (v_ws, v_src, 'A candidate', 'verbatim quote', 0.80);
+
+  if (select created_by from public.evidence where decision_id = v_d limit 1)
+     <> '00000000-0000-0000-0000-00000000000a' then
+    raise exception 'evidence.created_by must be the authenticated user';
+  end if;
+  if (select submitted_by from public.capture_source where id = v_src)
+     <> '00000000-0000-0000-0000-00000000000a' then
+    raise exception 'capture_source.submitted_by must be the authenticated user';
+  end if;
+end $$;
+
 -- search finds by title
 do $$
 declare n int;
