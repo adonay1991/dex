@@ -85,6 +85,11 @@ export default async function WorkspaceLayout({
             {(projects ?? []).length === 0 ? (
               <li className="pl-2.5 text-sm text-ink-soft">None yet</li>
             ) : null}
+            <li>
+              <NavLink href={`/${workspace.slug}/settings/projects`}>
+                <span className="truncate text-ink-soft">+ New project</span>
+              </NavLink>
+            </li>
           </ul>
         </div>
 

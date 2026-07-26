@@ -29,16 +29,17 @@ export default async function WorkspaceHome({ params }: { params: Promise<{ ws: 
       <p className="margin-note text-ink-soft">Empty shelves</p>
       <p className="mt-2 font-display text-2xl leading-snug">No projects in this workspace.</p>
       <p className="mt-3 text-sm text-ink-soft">
-        Every decision is filed under a project, and the first project of a workspace is created
-        together with it.{" "}
+        Every decision is filed under a project, so this workspace needs one before anything can be
+        recorded.
+      </p>
+      <p className="mt-4">
         <Link
-          href="/new"
+          href={`/${ws}/settings/projects`}
           prefetch={false}
           className="text-stamp underline-offset-4 hover:underline"
         >
-          Start another workspace
+          Open a project →
         </Link>
-        .
       </p>
     </div>
   );

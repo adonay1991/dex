@@ -43,6 +43,12 @@ export function QuickAdd({
   const onHealth = here === `/${wsSlug}/health`;
   const hideFloatingButton = onDecisionPage || onTimeline || onCanvas || onHealth;
 
+  // File where the reader is standing. With a single project the fallback to the first one
+  // was invisible; from a second project's timeline it would file the capture on the wrong
+  // shelf without saying so.
+  const hereProject = projects.find((p) => here.startsWith(`/${wsSlug}/${p.slug}`))?.slug;
+  const preselected = hereProject ?? defaultProject;
+
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "j") {
@@ -84,7 +90,7 @@ export function QuickAdd({
     <QuickAddPanel
       wsSlug={wsSlug}
       projects={projects}
-      defaultProject={defaultProject}
+      defaultProject={preselected}
       onClose={() => setOpen(false)}
     />
   );

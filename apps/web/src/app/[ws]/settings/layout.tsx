@@ -20,6 +20,9 @@ export default async function SettingsLayout({
         aria-label="Settings"
         className="mt-6 flex gap-6 overflow-x-auto border-b border-paper-line"
       >
+        <NavLink href={`/${ws}/settings/projects`} variant="tab">
+          Projects
+        </NavLink>
         <NavLink href={`/${ws}/settings/tokens`} variant="tab">
           API tokens
         </NavLink>
