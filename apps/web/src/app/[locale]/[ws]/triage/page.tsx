@@ -1,8 +1,8 @@
 import type { DecisionType } from "@dex/core";
 import { formatDecisionRef } from "@dex/core";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { discardDraft, promoteAllDrafts, promoteDraft } from "@/actions/triage";
+import { Link } from "@/components/link";
 import { buttonClass, Docket, primaryButtonClass, StatusMark, TypeLabel } from "@/components/ui";
 import { relativeAge } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";

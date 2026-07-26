@@ -1,7 +1,7 @@
 import { formatDecisionRef } from "@dex/core";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { revokeShareLink } from "@/actions/share";
+import { Link } from "@/components/link";
 import { Docket, SectionLabel } from "@/components/ui";
 import { createClient } from "@/lib/supabase/server";
 

@@ -5,12 +5,12 @@ import {
   isTerminal,
   parseDecisionRef,
 } from "@dex/core";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ReviewOverdueBadge, StatusBadge } from "@/components/badges";
 import { CopyLink } from "@/components/copy-link";
 import { EventComposer } from "@/components/event-composer";
 import { HeaderEditor } from "@/components/header-editor";
+import { Link } from "@/components/link";
 import { EvidenceInput, RelationInput } from "@/components/rail-forms";
 import { SharePanel } from "@/components/share-panel";
 import { SupersedePanel } from "@/components/supersede-panel";

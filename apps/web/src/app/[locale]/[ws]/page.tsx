@@ -1,5 +1,5 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
+import { Link } from "@/components/link";
 import { createClient } from "@/lib/supabase/server";
 
 export default async function WorkspaceHome({ params }: { params: Promise<{ ws: string }> }) {

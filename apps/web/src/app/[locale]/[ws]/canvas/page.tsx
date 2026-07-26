@@ -6,7 +6,6 @@ import {
   formatDecisionRef,
   parseDecisionRef,
 } from "@dex/core";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CanvasLegend } from "@/components/canvas/canvas-legend";
 import { CanvasToolbar } from "@/components/canvas/canvas-toolbar";
@@ -14,6 +13,7 @@ import { type CanvasQuery, canvasHref, parseDepth } from "@/components/canvas/qu
 import { RelationsCanvas } from "@/components/canvas/relations-canvas";
 import { RelationsList } from "@/components/canvas/relations-list";
 import type { RecordSummary } from "@/components/canvas/types";
+import { Link } from "@/components/link";
 import { buttonClass } from "@/components/ui";
 import {
   getWorkspaceBySlug,

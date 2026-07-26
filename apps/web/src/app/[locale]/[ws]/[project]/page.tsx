@@ -10,9 +10,9 @@ import {
   isReviewOverdue,
   isTerminal,
 } from "@dex/core";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ReviewOverdueBadge, StatusBadge, TypeBadge } from "@/components/badges";
+import { Link } from "@/components/link";
 import { QuickAddTrigger } from "@/components/quick-add-trigger";
 import {
   buttonClass,

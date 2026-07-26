@@ -1,8 +1,8 @@
 import { formatDecisionRef } from "@dex/core";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { extendReview, reaffirmDecision } from "@/actions/health";
 import { CopyLink } from "@/components/copy-link";
+import { Link } from "@/components/link";
 import { QuickAddTrigger } from "@/components/quick-add-trigger";
 import { buttonClass, Docket, primaryButtonClass, Rule, SectionLabel } from "@/components/ui";
 import { appUrl } from "@/lib/app-url";

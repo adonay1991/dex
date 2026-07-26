@@ -1,7 +1,8 @@
-import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { signOut } from "@/app/login/actions";
+import { signOut } from "@/app/[locale]/login/actions";
 import { CommandPalette } from "@/components/command-palette";
+import { Link } from "@/components/link";
+import { LocaleToggle } from "@/components/locale-toggle";
 import { NavLink } from "@/components/nav-link";
 import { QuickAdd } from "@/components/quick-add";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -117,6 +118,7 @@ export default async function WorkspaceLayout({
 
       <div className="mt-auto space-y-0.5 border-t border-paper-line pt-3">
         <ThemeToggle />
+        <LocaleToggle />
         <NavLink href={`/${workspace.slug}/settings/tokens`} match={`/${workspace.slug}/settings`}>
           <span>Settings</span>
         </NavLink>

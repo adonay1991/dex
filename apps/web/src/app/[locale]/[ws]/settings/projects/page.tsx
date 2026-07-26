@@ -1,5 +1,5 @@
-import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { Link } from "@/components/link";
 import { SectionLabel } from "@/components/ui";
 import { createClient } from "@/lib/supabase/server";
 import { ProjectForm } from "./project-form";

@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { Link } from "@/components/link";
 import { buttonClass, primaryButtonClass } from "@/components/ui";
 import { createClient } from "@/lib/supabase/server";
 import { AcceptForm } from "./accept-form";
