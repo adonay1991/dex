@@ -1,52 +1,56 @@
 "use client";
 
 import { useActionState } from "react";
+import { fieldClass, fieldLabelClass, primaryButtonClass, Rule } from "@/components/ui";
 import { type CreateWorkspaceState, createWorkspace } from "./actions";
 
 const initial: CreateWorkspaceState = {};
-
-const inputClass =
-  "w-full rounded-md border border-neutral-700 bg-neutral-900 px-3 py-2 text-sm outline-none focus:border-neutral-400";
 
 export default function NewWorkspacePage() {
   const [state, action, pending] = useActionState(createWorkspace, initial);
 
   return (
-    <main className="flex min-h-full items-center justify-center p-8">
-      <form action={action} className="w-full max-w-sm space-y-4">
-        <div>
-          <h1 className="text-lg font-semibold">Create your workspace</h1>
-          <p className="mt-1 text-sm text-neutral-400">
-            A workspace holds projects; each project holds its decisions.
-          </p>
+    <main className="flex min-h-full items-center justify-center px-5 py-12">
+      <form action={action} className="w-full max-w-sm">
+        <h1 className="font-display text-3xl leading-tight tracking-tight">
+          Create your workspace
+        </h1>
+        <p className="mt-2 text-sm text-ink-soft">
+          A workspace holds projects; each project holds its decisions. Decisions are numbered
+          <span className="font-mono"> DEC-1</span>, <span className="font-mono">DEC-2</span> across
+          the whole workspace.
+        </p>
+
+        <Rule className="my-7" />
+
+        <div className="space-y-4">
+          <label className="block">
+            <span className={fieldLabelClass}>Workspace name</span>
+            <input name="workspaceName" required className={fieldClass} placeholder="Atlax" />
+          </label>
+          <label className="block">
+            <span className={fieldLabelClass}>Workspace slug</span>
+            <input name="workspaceSlug" required className={fieldClass} placeholder="atlax" />
+          </label>
+          <label className="block">
+            <span className={fieldLabelClass}>First project</span>
+            <input name="projectName" required className={fieldClass} placeholder="Casara" />
+          </label>
+          <label className="block">
+            <span className={fieldLabelClass}>Project slug</span>
+            <input name="projectSlug" required className={fieldClass} placeholder="casara" />
+          </label>
+
+          {state.error ? <p className="text-sm text-ink-challenged">{state.error}</p> : null}
+
+          <button
+            type="submit"
+            disabled={pending}
+            className={`${primaryButtonClass} w-full justify-center px-4 py-2 text-sm`}
+          >
+            {pending ? "Creating…" : "Create workspace"}
+          </button>
         </div>
-
-        <label className="block">
-          <span className="mb-1 block text-xs font-medium text-neutral-400">Workspace name</span>
-          <input name="workspaceName" required className={inputClass} placeholder="Atlax" />
-        </label>
-        <label className="block">
-          <span className="mb-1 block text-xs font-medium text-neutral-400">Workspace slug</span>
-          <input name="workspaceSlug" required className={inputClass} placeholder="atlax" />
-        </label>
-        <label className="block">
-          <span className="mb-1 block text-xs font-medium text-neutral-400">First project</span>
-          <input name="projectName" required className={inputClass} placeholder="Casara" />
-        </label>
-        <label className="block">
-          <span className="mb-1 block text-xs font-medium text-neutral-400">Project slug</span>
-          <input name="projectSlug" required className={inputClass} placeholder="casara" />
-        </label>
-
-        {state.error ? <p className="text-sm text-red-400">{state.error}</p> : null}
-
-        <button
-          type="submit"
-          disabled={pending}
-          className="w-full rounded-md bg-neutral-100 px-3 py-2 text-sm font-medium text-neutral-950 hover:bg-white disabled:opacity-50"
-        >
-          {pending ? "Creating…" : "Create workspace"}
-        </button>
       </form>
     </main>
   );

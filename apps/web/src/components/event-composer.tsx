@@ -4,6 +4,7 @@ import { appendableEventTypes, type DecisionEventType, type DecisionStatus } fro
 import { useActionState, useState } from "react";
 import { type ActionState, appendEvent } from "@/actions/decisions";
 import { inputClass, labelClass, primaryButtonClass } from "@/components/form-styles";
+import { SectionLabel } from "@/components/ui";
 import { eventLabel } from "@/lib/format";
 
 // The thread is append-only: this composer only ever adds. Which event types are on
@@ -27,12 +28,16 @@ export function EventComposer({
   );
 
   return (
-    <form action={action} className="space-y-3 rounded-lg border border-neutral-800 p-3">
+    <form
+      action={action}
+      className="space-y-3 rounded-[3px] border border-paper-line bg-paper-edge/60 p-4"
+    >
+      <SectionLabel>Record what happened</SectionLabel>
       <input type="hidden" name="decisionId" value={decisionId} />
 
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid gap-3 sm:grid-cols-2">
         <label className="block">
-          <span className={labelClass}>Event type</span>
+          <span className={labelClass}>Entry type</span>
           <select
             name="eventType"
             value={eventType}
@@ -66,12 +71,12 @@ export function EventComposer({
           rows={3}
           maxLength={20_000}
           className={inputClass}
-          placeholder="Add to the thread…"
+          placeholder="Add to the record…"
         />
       </label>
 
       <label className="block">
-        <span className={labelClass}>Evidence pinned to this event (one per line)</span>
+        <span className={labelClass}>Evidence pinned to this entry (one per line)</span>
         <textarea
           name="links"
           rows={2}
@@ -80,14 +85,14 @@ export function EventComposer({
         />
       </label>
 
-      {state.error ? <p className="text-sm text-red-400">{state.error}</p> : null}
-      {state.warning ? <p className="text-sm text-amber-400">{state.warning}</p> : null}
+      {state.error ? <p className="text-ink-challenged text-sm">{state.error}</p> : null}
+      {state.warning ? <p className="text-sm text-stamp">{state.warning}</p> : null}
       {state.ok && state.message ? (
-        <p className="text-sm text-emerald-400">{state.message}</p>
+        <p className="text-ink-decided text-sm">{state.message}</p>
       ) : null}
 
       <button type="submit" disabled={pending} className={primaryButtonClass}>
-        {pending ? "Posting…" : "Post event"}
+        {pending ? "Recording…" : "Record entry"}
       </button>
     </form>
   );

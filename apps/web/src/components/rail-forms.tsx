@@ -14,21 +14,21 @@ export function EvidenceInput({ decisionId, eventId }: { decisionId: string; eve
   const [state, action, pending] = useActionState(attachEvidence, initial);
 
   return (
-    <form action={action} className="mt-2 space-y-1.5">
+    <form action={action} className="mt-3 space-y-1.5">
       <input type="hidden" name="decisionId" value={decisionId} />
       {eventId ? <input type="hidden" name="eventId" value={eventId} /> : null}
       <input
         name="evidence"
         required
         className={inputClass}
-        placeholder="paste a PR, SHA, AB#, URL, meeting:YYYY-MM-DD or text excerpt"
+        placeholder="PR, SHA, AB#, URL, meeting:YYYY-MM-DD or an excerpt"
       />
-      {state.error ? <p className="text-xs text-red-400">{state.error}</p> : null}
+      {state.error ? <p className="text-ink-challenged text-xs">{state.error}</p> : null}
       {state.ok && state.message ? (
-        <p className="text-xs text-emerald-400">{state.message}</p>
+        <p className="text-ink-decided text-xs">{state.message}</p>
       ) : null}
       <button type="submit" disabled={pending} className={secondaryButtonClass}>
-        {pending ? "Attaching…" : "Attach evidence"}
+        {pending ? "Filing…" : "File evidence"}
       </button>
     </form>
   );
@@ -38,7 +38,7 @@ export function RelationInput({ decisionId }: { decisionId: string }) {
   const [state, action, pending] = useActionState(addRelation, initial);
 
   return (
-    <form action={action} className="mt-2 space-y-2">
+    <form action={action} className="mt-3 space-y-2">
       <input type="hidden" name="decisionId" value={decisionId} />
       <div className="grid grid-cols-2 gap-2">
         <label className="block">
@@ -55,12 +55,12 @@ export function RelationInput({ decisionId }: { decisionId: string }) {
         </label>
       </div>
       <input name="note" placeholder="Note (optional)" className={inputClass} />
-      {state.error ? <p className="text-xs text-red-400">{state.error}</p> : null}
+      {state.error ? <p className="text-ink-challenged text-xs">{state.error}</p> : null}
       {state.ok && state.message ? (
-        <p className="text-xs text-emerald-400">{state.message}</p>
+        <p className="text-ink-decided text-xs">{state.message}</p>
       ) : null}
       <button type="submit" disabled={pending} className={secondaryButtonClass}>
-        {pending ? "Linking…" : "Add relation"}
+        {pending ? "Linking…" : "Link decision"}
       </button>
     </form>
   );

@@ -6,7 +6,8 @@ import { type ActionState, updateDecisionHeader } from "@/actions/decisions";
 import { inputClass, labelClass, primaryButtonClass, summaryClass } from "@/components/form-styles";
 
 // The header is the only editable surface of a decision, and editing it appends a
-// `clarified` event (DESIGN §6.4) — curation never rewrites history silently.
+// `clarified` event (DESIGN §6.4) — curation never rewrites history silently, which is
+// why the control says correction rather than edit.
 
 const initial: ActionState = {};
 
@@ -30,9 +31,12 @@ export function HeaderEditor({
   const [state, action, pending] = useActionState(updateDecisionHeader, initial);
 
   return (
-    <details className="mt-4 rounded-lg border border-neutral-800 p-3">
-      <summary className={summaryClass}>Edit header</summary>
-      <form action={action} className="mt-3 space-y-3">
+    <details className="mt-4">
+      <summary className={summaryClass}>Correct the record</summary>
+      <form
+        action={action}
+        className="mt-3 max-w-3xl space-y-3 rounded-[3px] border border-paper-line bg-paper-edge/60 p-4"
+      >
         <input type="hidden" name="decisionId" value={decisionId} />
 
         <label className="block">
@@ -63,9 +67,9 @@ export function HeaderEditor({
           <textarea name="context" rows={4} defaultValue={context ?? ""} className={inputClass} />
         </label>
 
-        <div className="grid grid-cols-3 gap-3">
+        <div className="grid gap-3 sm:grid-cols-3">
           <label className="block">
-            <span className={labelClass}>Type</span>
+            <span className={labelClass}>Kind</span>
             <select name="decisionType" defaultValue={decisionType} className={inputClass}>
               {DECISION_TYPES.map((type) => (
                 <option key={type} value={type}>
@@ -89,14 +93,18 @@ export function HeaderEditor({
           </label>
         </div>
 
-        {state.error ? <p className="text-sm text-red-400">{state.error}</p> : null}
-        {state.warning ? <p className="text-sm text-amber-400">{state.warning}</p> : null}
+        <p className="text-ink-faint text-xs">
+          Corrections are appended as a clarification; the previous wording stays in the thread.
+        </p>
+
+        {state.error ? <p className="text-ink-challenged text-sm">{state.error}</p> : null}
+        {state.warning ? <p className="text-sm text-stamp">{state.warning}</p> : null}
         {state.ok && state.message ? (
-          <p className="text-sm text-emerald-400">{state.message}</p>
+          <p className="text-ink-decided text-sm">{state.message}</p>
         ) : null}
 
         <button type="submit" disabled={pending} className={primaryButtonClass}>
-          {pending ? "Saving…" : "Save header"}
+          {pending ? "Recording…" : "Record correction"}
         </button>
       </form>
     </details>

@@ -2,12 +2,16 @@ import { formatDecisionRef } from "@dex/core";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { revokeShareLink } from "@/actions/share";
+import { Docket, SectionLabel } from "@/components/ui";
 import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
 
 // The panel that creates share links promises they are revocable here — so here they are.
 // A leaked link must be killable without opening a SQL client.
+
+const revokeButtonClass =
+  "inline-flex items-center rounded-[3px] border border-paper-line px-2.5 py-1 text-xs font-medium text-ink-soft transition-colors hover:border-ink-challenged hover:text-ink-challenged";
 
 function fmt(iso: string): string {
   return new Date(iso).toISOString().slice(0, 10);
@@ -26,9 +30,9 @@ export default async function SharesPage({ params }: { params: Promise<{ ws: str
 
   const { data: links } = await supabase
     .from("share_link")
-    .select(
-      "id, token_prefix, created_at, expires_at, revoked_at, decision:decision_id(number, title)",
-    )
+    // Composite foreign key: embed by TABLE name (`decision`), never by column
+    // (`decision:decision_id`) — the latter fails with PGRST200 and returns nothing.
+    .select("id, token_prefix, created_at, expires_at, revoked_at, decision(number, title)")
     .eq("workspace_id", workspace.id)
     .order("created_at", { ascending: false });
 
@@ -36,67 +40,74 @@ export default async function SharesPage({ params }: { params: Promise<{ ws: str
   const now = Date.now();
 
   return (
-    <div className="p-6">
-      <h1 className="text-lg font-semibold">Share links</h1>
-      <p className="mt-0.5 mb-5 text-sm text-neutral-500">
-        Read-only links to a single decision for people without an account. Revoking one takes
+    <section>
+      <SectionLabel>Share links</SectionLabel>
+      <p className="mb-6 max-w-xl text-sm text-ink-soft">
+        Read-only links to a single decision, for people without an account. Revoking one takes
         effect immediately.
       </p>
 
       {rows.length === 0 ? (
-        <p className="text-sm text-neutral-500">
+        <p className="font-display text-ink-soft">
           No share links yet. Create one from a decision’s “Share externally” panel.
         </p>
       ) : (
-        <ul className="space-y-2">
+        <ul>
           {rows.map((link) => {
             const decision = link.decision as unknown as { number: number; title: string } | null;
             const expired = Date.parse(link.expires_at) < now;
-            const dead = Boolean(link.revoked_at) || expired;
+            const state = link.revoked_at
+              ? { mark: "◌", label: "Revoked", ink: "text-ink-closed" }
+              : expired
+                ? { mark: "◌", label: "Expired", ink: "text-ink-closed" }
+                : { mark: "●", label: "Active", ink: "text-ink-decided" };
             return (
-              <li
-                key={link.id}
-                className="flex items-center justify-between gap-4 rounded-lg border border-neutral-800 p-3"
-              >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2 text-xs text-neutral-500">
-                    <code className="text-neutral-400">{link.token_prefix}…</code>
-                    <span>created {fmt(link.created_at)}</span>
-                    <span>· {expired ? "expired" : `expires ${fmt(link.expires_at)}`}</span>
-                    {link.revoked_at ? (
-                      <span className="text-red-400">· revoked</span>
-                    ) : expired ? null : (
-                      <span className="text-emerald-400">· active</span>
+              <li key={link.id} className="ledger-row">
+                <div className="flex flex-wrap items-baseline gap-x-2 sm:flex-col sm:gap-0.5">
+                  <Docket>{link.token_prefix}…</Docket>
+                  <span className="margin-note text-ink-soft">issued {fmt(link.created_at)}</span>
+                </div>
+
+                <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-4 gap-y-2">
+                  <div className="min-w-0 flex-1 basis-full sm:basis-0">
+                    {decision ? (
+                      <Link
+                        href={`/${workspace.slug}/d/${formatDecisionRef(decision.number)}`}
+                        prefetch={false}
+                        className="font-display text-[1.0625rem] leading-snug transition-colors hover:text-stamp"
+                      >
+                        <span className="font-mono text-sm">
+                          {formatDecisionRef(decision.number)}
+                        </span>{" "}
+                        {decision.title}
+                      </Link>
+                    ) : (
+                      <p className="font-display text-ink-soft">(decision deleted)</p>
                     )}
+                    <p className={`mt-1 text-xs ${state.ink}`}>
+                      <span aria-hidden="true">{state.mark}</span> {state.label}
+                      <span className="text-ink-soft">
+                        {" · "}
+                        {expired
+                          ? `expired ${fmt(link.expires_at)}`
+                          : `expires ${fmt(link.expires_at)}`}
+                      </span>
+                    </p>
                   </div>
-                  {decision ? (
-                    <Link
-                      href={`/${workspace.slug}/d/${formatDecisionRef(decision.number)}`}
-                      prefetch={false}
-                      className="mt-1 block truncate text-sm hover:underline"
-                    >
-                      {formatDecisionRef(decision.number)} {decision.title}
-                    </Link>
-                  ) : (
-                    <p className="mt-1 text-sm text-neutral-500">(decision deleted)</p>
+                  {link.revoked_at || expired ? null : (
+                    <form action={revokeShareLink}>
+                      <input type="hidden" name="shareId" value={link.id} />
+                      <button type="submit" className={revokeButtonClass}>
+                        Revoke
+                      </button>
+                    </form>
                   )}
                 </div>
-                {dead ? null : (
-                  <form action={revokeShareLink}>
-                    <input type="hidden" name="shareId" value={link.id} />
-                    <button
-                      type="submit"
-                      className="shrink-0 rounded border border-neutral-700 px-2 py-1 text-xs hover:border-red-400 hover:text-red-300"
-                    >
-                      Revoke
-                    </button>
-                  </form>
-                )}
               </li>
             );
           })}
         </ul>
       )}
-    </div>
+    </section>
   );
 }

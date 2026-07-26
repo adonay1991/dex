@@ -1,4 +1,5 @@
 import { notFound, redirect } from "next/navigation";
+import { SectionLabel } from "@/components/ui";
 import { createClient } from "@/lib/supabase/server";
 import { revokeToken } from "./actions";
 import { TokenForm } from "./token-form";
@@ -15,16 +16,20 @@ interface TokenRow {
   created_at: string;
 }
 
+const revokeButtonClass =
+  "inline-flex items-center rounded-[3px] border border-paper-line px-2.5 py-1 text-xs font-medium text-ink-soft transition-colors hover:border-ink-challenged hover:text-ink-challenged";
+
 function formatDate(value: string | null): string {
   return value ? value.slice(0, 10) : "—";
 }
 
-function tokenState(token: TokenRow): { label: string; className: string } {
-  if (token.revoked_at) return { label: "revoked", className: "text-neutral-500" };
+// State is mark + word + ink, never ink alone: these rows get read on a projector.
+function tokenState(token: TokenRow): { mark: string; label: string; ink: string } {
+  if (token.revoked_at) return { mark: "◌", label: "Revoked", ink: "text-ink-closed" };
   if (Date.parse(token.expires_at) <= Date.now()) {
-    return { label: "expired", className: "text-amber-400" };
+    return { mark: "⚠", label: "Expired", ink: "text-ink-challenged" };
   }
-  return { label: "active", className: "text-emerald-400" };
+  return { mark: "●", label: "Active", ink: "text-ink-decided" };
 }
 
 export default async function TokensPage({ params }: { params: Promise<{ ws: string }> }) {
@@ -52,69 +57,72 @@ export default async function TokensPage({ params }: { params: Promise<{ ws: str
   const tokens = (data as TokenRow[] | null) ?? [];
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-10">
       <section>
-        <h2 className="text-sm font-semibold text-neutral-200">New token</h2>
-        <p className="mt-1 mb-4 text-xs text-neutral-500">
-          The CLI reads it as <code className="font-mono">DEX_TOKEN</code>. Agent tokens are
-          capture-only and cannot leave this workspace.
+        <SectionLabel>New token</SectionLabel>
+        <p className="mb-4 max-w-xl text-sm text-ink-soft">
+          The CLI reads it as <code className="font-mono text-[0.8125rem]">DEX_TOKEN</code>. Agent
+          tokens are capture-only and cannot leave this workspace.
         </p>
         <TokenForm workspaceSlug={workspace.slug} />
       </section>
 
       <section>
-        <h2 className="mb-3 text-sm font-semibold text-neutral-200">Your tokens</h2>
+        <SectionLabel>Your tokens</SectionLabel>
         {tokens.length === 0 ? (
-          <p className="text-sm text-neutral-500">No tokens yet.</p>
+          <p className="font-display text-ink-soft">No tokens issued yet.</p>
         ) : (
-          <table className="w-full text-left text-sm">
-            <thead className="text-xs uppercase tracking-wide text-neutral-500">
-              <tr className="border-b border-neutral-800">
-                <th className="py-2 font-medium">Name</th>
-                <th className="py-2 font-medium">Prefix</th>
-                <th className="py-2 font-medium">Kind</th>
-                <th className="py-2 font-medium">Scopes</th>
-                <th className="py-2 font-medium">Expires</th>
-                <th className="py-2 font-medium">Last used</th>
-                <th className="py-2 font-medium">State</th>
-                <th className="py-2" />
-              </tr>
-            </thead>
-            <tbody>
-              {tokens.map((token) => {
-                const state = tokenState(token);
-                return (
-                  <tr key={token.id} className="border-b border-neutral-900">
-                    <td className="py-2 pr-3">{token.name}</td>
-                    <td className="py-2 pr-3 font-mono text-xs text-neutral-400">
-                      {token.token_prefix}…
-                    </td>
-                    <td className="py-2 pr-3 text-neutral-400">{token.kind}</td>
-                    <td className="py-2 pr-3 text-xs text-neutral-400">
-                      {token.scopes.join(", ")}
-                    </td>
-                    <td className="py-2 pr-3 text-neutral-400">{formatDate(token.expires_at)}</td>
-                    <td className="py-2 pr-3 text-neutral-400">{formatDate(token.last_used_at)}</td>
-                    <td className={`py-2 pr-3 ${state.className}`}>{state.label}</td>
-                    <td className="py-2 text-right">
-                      {token.revoked_at ? null : (
-                        <form action={revokeToken}>
-                          <input type="hidden" name="tokenId" value={token.id} />
-                          <input type="hidden" name="workspaceSlug" value={workspace.slug} />
-                          <button
-                            type="submit"
-                            className="rounded border border-neutral-700 px-2 py-1 text-xs text-neutral-300 hover:border-red-500 hover:text-red-400"
-                          >
-                            Revoke
-                          </button>
-                        </form>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[38rem] text-left text-sm">
+              <thead>
+                <tr className="border-b border-paper-line">
+                  <th className="margin-note text-ink-soft py-2 pr-3 font-normal">Name</th>
+                  <th className="margin-note text-ink-soft py-2 pr-3 font-normal">Prefix</th>
+                  <th className="margin-note text-ink-soft py-2 pr-3 font-normal">Scopes</th>
+                  <th className="margin-note text-ink-soft py-2 pr-3 font-normal">Expires</th>
+                  <th className="margin-note text-ink-soft py-2 pr-3 font-normal">Last used</th>
+                  <th className="margin-note text-ink-soft py-2 pr-3 font-normal">State</th>
+                  <th className="py-2" />
+                </tr>
+              </thead>
+              <tbody>
+                {tokens.map((token) => {
+                  const state = tokenState(token);
+                  return (
+                    <tr key={token.id} className="border-b border-paper-line">
+                      <td className="py-2.5 pr-3 whitespace-nowrap">{token.name}</td>
+                      <td className="py-2.5 pr-3 font-mono text-xs text-ink-soft">
+                        {token.token_prefix}…
+                      </td>
+                      <td className="py-2.5 pr-3 font-mono text-xs text-ink-soft">
+                        {token.scopes.join(" ")}
+                      </td>
+                      <td className="py-2.5 pr-3 font-mono text-xs text-ink-soft">
+                        {formatDate(token.expires_at)}
+                      </td>
+                      <td className="py-2.5 pr-3 font-mono text-xs text-ink-soft">
+                        {formatDate(token.last_used_at)}
+                      </td>
+                      <td className={`py-2.5 pr-3 whitespace-nowrap ${state.ink}`}>
+                        <span aria-hidden="true">{state.mark}</span> {state.label}
+                      </td>
+                      <td className="py-2.5 text-right">
+                        {token.revoked_at ? null : (
+                          <form action={revokeToken}>
+                            <input type="hidden" name="tokenId" value={token.id} />
+                            <input type="hidden" name="workspaceSlug" value={workspace.slug} />
+                            <button type="submit" className={revokeButtonClass}>
+                              Revoke
+                            </button>
+                          </form>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         )}
       </section>
     </div>

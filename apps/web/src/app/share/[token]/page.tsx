@@ -1,21 +1,18 @@
+import type { DecisionStatus, DecisionType } from "@dex/core";
 import { formatDecisionRef, resolveRetractedIds } from "@dex/core";
 import { notFound } from "next/navigation";
+import { Docket, SectionLabel, Stamp, StatusMark, TypeLabel } from "@/components/ui";
 import { sha256Hex } from "@/lib/hash";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
 
 // Public, read-only view of ONE decision thread. No session, no workspace access:
-// the token is resolved server-side and only this decision is ever returned.
+// the token is resolved server-side and only this decision is ever returned. The reader
+// has the least context of anyone, so the page reads as a document — provenance at the
+// top, the record in prose, the thread underneath — and never as an app.
 
-const TYPE_LABEL: Record<string, string> = {
-  architecture: "ARCH",
-  product: "PROD",
-  agreement: "AGRM",
-  workaround: "WKRD",
-  process: "PROC",
-  other: "OTHR",
-};
+const TERMINAL: DecisionStatus[] = ["superseded", "reverted", "merged"];
 
 function fmt(iso: string): string {
   return new Date(iso).toISOString().slice(0, 10);
@@ -57,6 +54,7 @@ export default async function SharedDecisionPage({
 
   if (!decision) notFound();
 
+  const status = decision.status as DecisionStatus;
   const retracted = resolveRetractedIds(
     (events ?? []).map((e) => ({
       id: e.id,
@@ -69,101 +67,123 @@ export default async function SharedDecisionPage({
   );
 
   return (
-    <main className="mx-auto max-w-3xl p-8">
-      <div className="mb-6 rounded-md border border-neutral-800 bg-neutral-900/40 px-3 py-2 text-xs text-neutral-400">
-        Shared read-only view · expires {fmt(link.expires_at)}
+    <main className="mx-auto max-w-2xl px-5 py-10 sm:px-8">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-paper-line pb-3">
+        <span className="margin-note text-ink-soft">Shared record · read only</span>
+        <span className="margin-note text-ink-soft">Access expires {fmt(link.expires_at)}</span>
       </div>
 
-      <header className="mb-6">
-        <div className="flex items-center gap-2 text-xs text-neutral-500">
-          <span className="font-mono">{formatDecisionRef(decision.number)}</span>
-          <span className="rounded border border-neutral-700 px-1.5 py-0.5">
-            {TYPE_LABEL[decision.decision_type] ?? "OTHR"}
-          </span>
-          <span className="uppercase">{decision.status}</span>
-          {decision.decided_at ? <span>· decided {fmt(decision.decided_at)}</span> : null}
-        </div>
-        <h1 className="mt-2 text-xl font-semibold">{decision.title}</h1>
-        {decision.statement ? (
-          <p className="mt-3 whitespace-pre-wrap text-sm text-neutral-200">{decision.statement}</p>
-        ) : null}
-        {decision.context ? (
-          <div className="mt-4">
-            <h2 className="text-[11px] font-semibold uppercase tracking-wide text-neutral-500">
-              Why
-            </h2>
-            <p className="mt-1 whitespace-pre-wrap text-sm text-neutral-300">{decision.context}</p>
+      <header className="mt-8">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <Docket>{formatDecisionRef(decision.number)}</Docket>
+            <TypeLabel type={decision.decision_type as DecisionType} />
+            <StatusMark status={status} />
+            {decision.decided_at ? (
+              <span className="margin-note text-ink-soft">decided {fmt(decision.decided_at)}</span>
+            ) : null}
+            {decision.review_by ? (
+              <span className="margin-note text-ink-soft">review by {decision.review_by}</span>
+            ) : null}
           </div>
+          {/* The overprint is reserved for records that are closed. */}
+          {TERMINAL.includes(status) ? <Stamp>{status}</Stamp> : null}
+        </div>
+
+        <h1 className="mt-4 font-display text-3xl leading-tight tracking-tight">
+          {decision.title}
+        </h1>
+        {decision.statement ? (
+          <p className="prose-record mt-5 whitespace-pre-wrap">{decision.statement}</p>
         ) : null}
       </header>
 
+      {decision.context ? (
+        <section className="mt-8">
+          <SectionLabel>Why</SectionLabel>
+          <p className="prose-record whitespace-pre-wrap text-ink-soft">{decision.context}</p>
+        </section>
+      ) : null}
+
       {evidence?.length ? (
-        <section className="mb-6">
-          <h2 className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-neutral-500">
-            Evidence
-          </h2>
-          <ul className="space-y-1 text-sm">
+        <section className="mt-8">
+          <SectionLabel>Evidence</SectionLabel>
+          <ul>
             {evidence.map((e, i) => (
-              <li key={`${e.kind}-${i}`} className="text-neutral-300">
-                <span className="text-neutral-500">{e.kind}</span>{" "}
-                {e.url ? (
-                  <a href={e.url} target="_blank" rel="noopener noreferrer" className="underline">
-                    {e.external_ref ?? e.title ?? e.url}
-                  </a>
-                ) : (
-                  (e.external_ref ?? e.title ?? "")
-                )}
-                {e.excerpt ? (
-                  <blockquote className="mt-1 border-l-2 border-neutral-700 pl-2 text-xs text-neutral-400">
-                    {e.excerpt}
-                  </blockquote>
-                ) : null}
+              <li key={`${e.kind}-${e.external_ref ?? i}`} className="ledger-row">
+                <span className="margin-note text-ink-soft">{e.kind.replace(/_/g, " ")}</span>
+                <div className="min-w-0">
+                  {e.url ? (
+                    <a
+                      href={e.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-sm text-stamp underline-offset-4 hover:underline"
+                    >
+                      {e.external_ref ?? e.title ?? e.url}
+                    </a>
+                  ) : (
+                    // A chat excerpt often has no ref and no title; the quote is the evidence.
+                    <span className="text-sm">{e.external_ref ?? e.title}</span>
+                  )}
+                  {e.excerpt ? (
+                    <blockquote className="mt-1.5 border-l-2 border-paper-line pl-3 font-display text-sm italic text-ink-soft">
+                      {e.excerpt}
+                    </blockquote>
+                  ) : null}
+                </div>
               </li>
             ))}
           </ul>
         </section>
       ) : null}
 
-      <section>
-        <h2 className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-neutral-500">
-          Timeline
-        </h2>
-        <ol className="space-y-3 border-l border-neutral-800 pl-4">
+      <section className="mt-8">
+        <SectionLabel>What happened next</SectionLabel>
+        <ol>
           {(events ?? []).map((ev) => {
-            // An external reader has the least context: a retracted event must never
+            // An external reader has the least context: a retracted entry must never
             // read as current.
             const isRetracted = retracted.has(ev.id);
+            const backdated =
+              Date.parse(ev.recorded_at) - Date.parse(ev.occurred_at) > 7 * 86_400_000;
             return (
-              <li key={ev.id} className="relative">
-                <span className="absolute -left-[21px] top-1.5 h-2 w-2 rounded-full bg-neutral-600" />
-                <div className="text-xs text-neutral-500">
-                  <span className="uppercase text-neutral-400">
-                    {ev.event_type.replace(/_/g, " ")}
-                  </span>{" "}
-                  · {fmt(ev.occurred_at)}
-                  {Date.parse(ev.recorded_at) - Date.parse(ev.occurred_at) > 7 * 86_400_000
-                    ? ` · recorded ${fmt(ev.recorded_at)}`
-                    : ""}
-                  {ev.actor_kind === "system" ? " · system" : ""}
-                  {isRetracted ? <span className="text-amber-500"> · retracted</span> : null}
-                </div>
-                {ev.body ? (
-                  <p
-                    className={`mt-0.5 whitespace-pre-wrap text-sm ${
-                      isRetracted ? "text-neutral-500 line-through" : "text-neutral-300"
-                    }`}
-                  >
-                    {ev.body}
+              <li key={ev.id} className="ledger-row">
+                <span className="margin-note text-ink-soft">{fmt(ev.occurred_at)}</span>
+                <div className="min-w-0">
+                  <p className="flex flex-wrap items-center gap-x-2">
+                    <span className="margin-note text-ink">{ev.event_type.replace(/_/g, " ")}</span>
+                    {/* Backfilled long after the fact — DESIGN §4.1. */}
+                    {backdated ? (
+                      <span className="margin-note text-ink-soft">
+                        recorded {fmt(ev.recorded_at)}
+                      </span>
+                    ) : null}
+                    {ev.actor_kind === "system" ? (
+                      <span className="margin-note text-ink-soft">by the system</span>
+                    ) : null}
+                    {isRetracted ? (
+                      <span className="margin-note text-ink-challenged">retracted</span>
+                    ) : null}
                   </p>
-                ) : null}
+                  {ev.body ? (
+                    <p
+                      className={`mt-1 whitespace-pre-wrap font-display text-[1.0625rem] leading-relaxed ${
+                        isRetracted ? "errata" : ""
+                      }`}
+                    >
+                      {ev.body}
+                    </p>
+                  ) : null}
+                </div>
               </li>
             );
           })}
         </ol>
       </section>
 
-      <footer className="mt-10 border-t border-neutral-800 pt-4 text-xs text-neutral-600">
-        Recorded in Dex — a decision log with a living timeline.
+      <footer className="mt-12 border-t border-paper-line pt-4">
+        <p className="margin-note text-ink-soft">Recorded in dex · a ledger of decisions</p>
       </footer>
     </main>
   );

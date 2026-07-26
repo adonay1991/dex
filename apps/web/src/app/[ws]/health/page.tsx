@@ -3,52 +3,81 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { extendReview, reaffirmDecision } from "@/actions/health";
 import { CopyLink } from "@/components/copy-link";
+import { buttonClass, Docket, primaryButtonClass, Rule, SectionLabel } from "@/components/ui";
 import { appUrl } from "@/lib/app-url";
 import { buildHealthReport, type HealthRow, healthToMarkdown } from "@/lib/health";
 import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
 
-function Tile({ label, value }: { label: string; value: number }) {
-  return (
-    <div className="rounded-lg border border-neutral-800 p-3">
-      <div className="text-2xl font-semibold tabular-nums">{value}</div>
-      <div className="mt-0.5 text-[11px] uppercase tracking-wide text-neutral-500">{label}</div>
-    </div>
+// The state-of-the-archive report you open before a meeting (DESIGN §8). Figures are set
+// as marginalia, not as scoreboard tiles: the answer is in the lists underneath, and the
+// expired workarounds come first because they are what bites.
+
+/** A tally in the margin. Zero is faint; anything else is inked in its own colour. */
+function Figure({
+  label,
+  value,
+  href,
+  ink,
+}: {
+  label: string;
+  value: number;
+  href: string;
+  ink: string;
+}) {
+  const body = (
+    <>
+      <dt className="margin-note text-ink-soft">{label}</dt>
+      <dd className={`font-mono text-base tabular-nums ${value ? ink : "text-ink-soft"}`}>
+        {value}
+      </dd>
+    </>
+  );
+  return value ? (
+    <Link href={href} className="block transition-colors hover:text-stamp">
+      {body}
+    </Link>
+  ) : (
+    <div>{body}</div>
   );
 }
 
-function Row({
+function LedgerRow({
   ws,
   row,
+  note,
   detail,
   children,
 }: {
   ws: string;
   row: HealthRow;
+  note?: string;
   detail?: string;
   children?: React.ReactNode;
 }) {
+  const href = `/${ws}/d/${formatDecisionRef(row.number)}`;
   return (
-    <li className="flex items-start gap-3 border-b border-neutral-900 py-2 last:border-0">
-      <Link
-        href={`/${ws}/d/${formatDecisionRef(row.number)}`}
-        prefetch={false}
-        className="shrink-0 font-mono text-xs text-neutral-400 hover:text-neutral-100"
-      >
-        {formatDecisionRef(row.number)}
-      </Link>
-      <div className="min-w-0 flex-1">
-        <Link
-          href={`/${ws}/d/${formatDecisionRef(row.number)}`}
-          prefetch={false}
-          className="block truncate text-sm hover:underline"
-        >
-          {row.title}
+    <li className="ledger-row">
+      <div className="flex flex-wrap items-baseline gap-x-2 sm:flex-col sm:gap-0.5">
+        <Link href={href} prefetch={false} className="transition-colors hover:text-stamp">
+          <Docket>{formatDecisionRef(row.number)}</Docket>
         </Link>
-        {detail ? <p className="mt-0.5 line-clamp-2 text-xs text-neutral-500">{detail}</p> : null}
+        {note ? <span className="margin-note text-ink-soft">{note}</span> : null}
       </div>
-      {children}
+      <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-4 gap-y-2">
+        <div className="min-w-0 flex-1 basis-full sm:basis-0">
+          <Link
+            href={href}
+            prefetch={false}
+            className="font-display text-[1.0625rem] leading-snug transition-colors hover:text-stamp"
+          >
+            {row.title}
+          </Link>
+          {detail ? <p className="mt-1 text-sm text-ink-soft">{detail}</p> : null}
+        </div>
+        {children}
+      </div>
     </li>
   );
 }
@@ -66,135 +95,193 @@ export default async function HealthPage({ params }: { params: Promise<{ ws: str
 
   const report = await buildHealthReport(supabase, workspace.id);
   const markdown = healthToMarkdown(report, appUrl(), workspace.slug);
+  const asOf = new Date().toISOString().slice(0, 10);
 
-  const sections: Array<[string, HealthRow[], ((r: HealthRow) => string | undefined)?, boolean?]> =
-    [
-      [
-        "⌛ Workarounds past review date",
-        report.overdue,
-        (r) => `review was due ${r.reviewBy}`,
-        true,
-      ],
-      [
-        "⚠ Challenged, awaiting resolution",
-        report.challenged,
-        (r) => (r.ageDays !== undefined ? `open for ${r.ageDays}d` : undefined),
-      ],
-      ["▣ Consequences observed — last 90 days", report.consequences, (r) => r.detail],
-      ["∅ Decided without evidence", report.noEvidence],
-      ["◷ Stale agreements — not revalidated in 6 months", report.staleAgreements],
-    ];
+  const sections: Array<{
+    id: string;
+    title: string;
+    rows: HealthRow[];
+    note?: (r: HealthRow) => string | undefined;
+    detail?: (r: HealthRow) => string | undefined;
+    actions?: boolean;
+  }> = [
+    {
+      id: "overdue",
+      title: "Workarounds past their review date",
+      rows: report.overdue,
+      note: (r) => (r.reviewBy ? `due ${r.reviewBy}` : undefined),
+      actions: true,
+    },
+    {
+      id: "challenged",
+      title: "Challenged, awaiting resolution",
+      rows: report.challenged,
+      note: (r) => (r.ageDays === undefined ? undefined : `open ${r.ageDays}d`),
+    },
+    {
+      id: "consequences",
+      title: "Consequences observed, last 90 days",
+      rows: report.consequences,
+      note: (r) => (r.ageDays === undefined ? undefined : `${r.ageDays}d ago`),
+      detail: (r) => r.detail,
+    },
+    { id: "no-evidence", title: "Decided, with no evidence on file", rows: report.noEvidence },
+    {
+      id: "stale",
+      title: "Agreements not revalidated in six months",
+      rows: report.staleAgreements,
+      note: (r) => (r.ageDays === undefined ? "never" : `${r.ageDays}d ago`),
+    },
+  ];
+
+  const total =
+    report.overdue.length +
+    report.challenged.length +
+    report.consequences.length +
+    report.noEvidence.length +
+    report.conflicts.length +
+    report.staleAgreements.length;
 
   return (
-    <div className="p-6">
-      <div className="mb-5 flex items-start justify-between gap-4">
+    <div className="mx-auto max-w-4xl px-5 py-8 pb-28 sm:px-8">
+      <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-lg font-semibold">Health — {workspace.name}</h1>
-          <p className="mt-0.5 text-sm text-neutral-500">
+          <p className="margin-note text-ink-soft">Report · as of {asOf}</p>
+          <h1 className="mt-1 font-display text-3xl leading-tight tracking-tight">
+            Health of the {workspace.name} archive
+          </h1>
+          <p className="mt-1.5 max-w-lg text-sm text-ink-soft">
             What is at risk, what expired, and where the receipts are.
           </p>
         </div>
-        <CopyLink url={markdown} label="Copy as summary" />
-      </div>
+        <CopyLink url={markdown} label="Copy as summary" className={primaryButtonClass} />
+      </header>
 
-      <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-5">
-        <Tile label="Review overdue" value={report.overdue.length} />
-        <Tile label="Challenged" value={report.challenged.length} />
-        <Tile label="Consequences 90d" value={report.consequences.length} />
-        <Tile label="No evidence" value={report.noEvidence.length} />
-        <Tile label="Conflicts" value={report.conflicts.length} />
-      </div>
+      <Rule className="mt-6" />
+      <dl className="flex flex-wrap gap-x-8 gap-y-4 py-4">
+        <Figure
+          label="Review overdue"
+          value={report.overdue.length}
+          href="#overdue"
+          ink="text-ink-challenged"
+        />
+        <Figure
+          label="Challenged"
+          value={report.challenged.length}
+          href="#challenged"
+          ink="text-ink-challenged"
+        />
+        <Figure
+          label="Consequences 90d"
+          value={report.consequences.length}
+          href="#consequences"
+          ink="text-ink-decided"
+        />
+        <Figure
+          label="No evidence"
+          value={report.noEvidence.length}
+          href="#no-evidence"
+          ink="text-ink-soft"
+        />
+        <Figure
+          label="Stale agreements"
+          value={report.staleAgreements.length}
+          href="#stale"
+          ink="text-ink-soft"
+        />
+        <Figure
+          label="Conflicts"
+          value={report.conflicts.length}
+          href="#conflicts"
+          ink="text-ink-challenged"
+        />
+      </dl>
+      <Rule />
 
-      <div className="space-y-6">
-        {sections.map(([title, rows, detail, withActions]) =>
-          rows.length ? (
-            <section key={title}>
-              <h2 className="mb-1 text-sm font-medium text-neutral-300">
-                {title} <span className="text-neutral-600">({rows.length})</span>
-              </h2>
+      {total === 0 ? (
+        <p className="mt-8 font-display text-lg text-ink-soft">
+          All clear — nothing overdue, nothing challenged, nothing decided without receipts.
+        </p>
+      ) : (
+        <div className="mt-8 space-y-10">
+          {sections.map((section) =>
+            section.rows.length ? (
+              <section key={section.id} id={section.id} className="scroll-mt-6">
+                <SectionLabel>
+                  {section.title} · {section.rows.length}
+                </SectionLabel>
+                <ul>
+                  {section.rows.map((row) => (
+                    <LedgerRow
+                      key={row.id}
+                      ws={workspace.slug}
+                      row={row}
+                      note={section.note?.(row)}
+                      detail={section.detail?.(row)}
+                    >
+                      {section.actions ? (
+                        <div className="flex shrink-0 gap-2">
+                          <form action={reaffirmDecision}>
+                            <input type="hidden" name="decisionId" value={row.id} />
+                            <input type="hidden" name="ws" value={workspace.slug} />
+                            <button type="submit" className={buttonClass}>
+                              Revalidate
+                            </button>
+                          </form>
+                          <form action={extendReview}>
+                            <input type="hidden" name="decisionId" value={row.id} />
+                            <input type="hidden" name="ws" value={workspace.slug} />
+                            <input type="hidden" name="days" value="30" />
+                            <button type="submit" className={buttonClass}>
+                              Extend 30d
+                            </button>
+                          </form>
+                        </div>
+                      ) : null}
+                    </LedgerRow>
+                  ))}
+                </ul>
+              </section>
+            ) : null,
+          )}
+
+          {report.conflicts.length ? (
+            <section id="conflicts" className="scroll-mt-6">
+              <SectionLabel>Unresolved conflicts · {report.conflicts.length}</SectionLabel>
               <ul>
-                {rows.map((row) => (
-                  <Row key={row.id} ws={workspace.slug} row={row} detail={detail?.(row)}>
-                    {withActions ? (
-                      <div className="flex shrink-0 gap-1">
-                        <form action={reaffirmDecision}>
-                          <input type="hidden" name="decisionId" value={row.id} />
-                          <input type="hidden" name="ws" value={workspace.slug} />
-                          <button
-                            type="submit"
-                            className="rounded border border-neutral-700 px-2 py-1 text-xs hover:border-neutral-400"
-                          >
-                            Revalidate
-                          </button>
-                        </form>
-                        <form action={extendReview}>
-                          <input type="hidden" name="decisionId" value={row.id} />
-                          <input type="hidden" name="ws" value={workspace.slug} />
-                          <input type="hidden" name="days" value="30" />
-                          <button
-                            type="submit"
-                            className="rounded border border-neutral-700 px-2 py-1 text-xs hover:border-neutral-400"
-                          >
-                            Extend 30d
-                          </button>
-                        </form>
-                      </div>
-                    ) : null}
-                  </Row>
+                {report.conflicts.map((c) => (
+                  <li key={`${c.a.id}-${c.b.id}`} className="ledger-row">
+                    <div className="flex flex-wrap items-baseline gap-x-2 sm:flex-col sm:gap-0.5">
+                      <Link
+                        href={`/${workspace.slug}/d/${formatDecisionRef(c.a.number)}`}
+                        prefetch={false}
+                        className="transition-colors hover:text-stamp"
+                      >
+                        <Docket>{formatDecisionRef(c.a.number)}</Docket>
+                      </Link>
+                      <Link
+                        href={`/${workspace.slug}/d/${formatDecisionRef(c.b.number)}`}
+                        prefetch={false}
+                        className="transition-colors hover:text-stamp"
+                      >
+                        <Docket>{formatDecisionRef(c.b.number)}</Docket>
+                      </Link>
+                    </div>
+                    <div className="min-w-0">
+                      <p className="font-display text-[1.0625rem] leading-snug">
+                        {c.a.title}
+                        <span className="text-ink-soft"> conflicts with </span>
+                        {c.b.title}
+                      </p>
+                      {c.note ? <p className="mt-1 text-sm text-ink-soft">{c.note}</p> : null}
+                    </div>
+                  </li>
                 ))}
               </ul>
             </section>
-          ) : null,
-        )}
-
-        {report.conflicts.length ? (
-          <section>
-            <h2 className="mb-1 text-sm font-medium text-neutral-300">
-              ⇄ Unresolved conflicts{" "}
-              <span className="text-neutral-600">({report.conflicts.length})</span>
-            </h2>
-            <ul>
-              {report.conflicts.map((c) => (
-                <li
-                  key={`${c.a.id}-${c.b.id}`}
-                  className="border-b border-neutral-900 py-2 text-sm last:border-0"
-                >
-                  <Link
-                    href={`/${workspace.slug}/d/${formatDecisionRef(c.a.number)}`}
-                    prefetch={false}
-                    className="font-mono text-xs text-neutral-400 hover:text-neutral-100"
-                  >
-                    {formatDecisionRef(c.a.number)}
-                  </Link>{" "}
-                  <span className="text-neutral-600">⇄</span>{" "}
-                  <Link
-                    href={`/${workspace.slug}/d/${formatDecisionRef(c.b.number)}`}
-                    prefetch={false}
-                    className="font-mono text-xs text-neutral-400 hover:text-neutral-100"
-                  >
-                    {formatDecisionRef(c.b.number)}
-                  </Link>
-                  <p className="mt-0.5 text-xs text-neutral-500">
-                    {c.a.title} ⇄ {c.b.title}
-                    {c.note ? ` — ${c.note}` : ""}
-                  </p>
-                </li>
-              ))}
-            </ul>
-          </section>
-        ) : null}
-
-        {report.overdue.length === 0 &&
-        report.challenged.length === 0 &&
-        report.consequences.length === 0 &&
-        report.noEvidence.length === 0 &&
-        report.conflicts.length === 0 &&
-        report.staleAgreements.length === 0 ? (
-          <p className="text-sm text-neutral-500">
-            All clear — no overdue reviews, open challenges or unevidenced decisions.
-          </p>
-        ) : null}
-      </div>
+          ) : null}
+        </div>
+      )}
     </div>
   );
 }

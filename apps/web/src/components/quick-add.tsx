@@ -6,12 +6,7 @@ import { usePathname } from "next/navigation";
 import { useActionState, useEffect, useRef, useState } from "react";
 import { type ActionState, createDecision } from "@/actions/decisions";
 import { CopyLink } from "@/components/copy-link";
-import {
-  inputClass,
-  labelClass,
-  primaryButtonClass,
-  secondaryButtonClass,
-} from "@/components/form-styles";
+import { buttonClass, fieldClass, fieldLabelClass, primaryButtonClass } from "@/components/ui";
 
 // Capture-first (DESIGN §1/§6.4): one required field (title), everything else is later
 // curation. The permalink shown on success IS part of the gesture — you paste it in chat.
@@ -35,10 +30,17 @@ export function QuickAdd({
   const titleRef = useRef<HTMLInputElement>(null);
   const pathname = usePathname();
 
-  // On a decision page the floating button sits on top of the rail's forms (evidence,
-  // relations, share) and capture already has a home there — the thread composer. The
-  // panel itself stays reachable with ⌘J and from any QuickAddTrigger.
-  const hideFloatingButton = /\/d\/[^/]+$/.test(pathname ?? "");
+  // The floating button is for pages with no capture of their own. Where one already
+  // exists — the timeline's header CTA, the decision thread's composer — it only covers
+  // rows and offers a second door to the same room. The canvas is excluded for a
+  // different reason: it is a pannable surface, so a fixed button always sits on top of
+  // some node. ⌘J and any QuickAddTrigger keep capture omnipresent regardless
+  // (DESIGN §6.4).
+  const here = pathname ?? "";
+  const onDecisionPage = /\/d\/[^/]+$/.test(here);
+  const onTimeline = projects.some((p) => here === `/${wsSlug}/${p.slug}`);
+  const onCanvas = here === `/${wsSlug}/canvas`;
+  const hideFloatingButton = onDecisionPage || onTimeline || onCanvas;
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -71,9 +73,9 @@ export function QuickAdd({
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="fixed right-6 bottom-6 z-40 rounded-full bg-neutral-100 px-4 py-2.5 text-sm font-medium text-neutral-950 shadow-lg hover:bg-white"
+        className="fixed right-5 bottom-5 z-40 rounded-[3px] bg-stamp px-4 py-2.5 text-sm font-medium text-paper shadow-lg transition-colors hover:bg-stamp-soft"
       >
-        + Log decision
+        Record a decision
       </button>
     );
   }
@@ -81,13 +83,13 @@ export function QuickAdd({
   const done = state.ok && state.ref;
 
   return (
-    <div className="fixed right-6 bottom-6 z-40 w-[26rem] max-w-[calc(100vw-3rem)] rounded-lg border border-neutral-700 bg-neutral-900 shadow-2xl">
-      <div className="flex items-center justify-between border-b border-neutral-800 px-4 py-2.5">
-        <h2 className="text-sm font-semibold">Log a decision</h2>
+    <div className="fixed right-5 bottom-5 z-40 w-[26rem] max-w-[calc(100vw-2.5rem)] rounded-[3px] border border-paper-line bg-paper shadow-2xl">
+      <div className="flex items-center justify-between gap-3 border-b border-paper-line px-4 py-2.5">
+        <h2 className="font-display text-lg leading-none">Record a decision</h2>
         <button
           type="button"
           onClick={() => setOpen(false)}
-          className="text-sm text-neutral-500 hover:text-neutral-100"
+          className="text-sm text-ink-soft transition-colors hover:text-ink"
           aria-label="Close"
         >
           ✕
@@ -96,25 +98,21 @@ export function QuickAdd({
 
       {done ? (
         <div className="space-y-3 p-4">
-          <p className="text-sm">
-            <span className="font-mono font-semibold">{state.ref}</span> logged.
+          <p className="font-display text-base">
+            <span className="font-mono text-sm">{state.ref}</span> is on the record.
           </p>
-          {state.warning ? <p className="text-xs text-amber-400">{state.warning}</p> : null}
+          {state.warning ? <p className="text-xs text-ink-challenged">{state.warning}</p> : null}
           <div className="flex flex-wrap items-center gap-2">
-            {state.url ? <CopyLink url={state.url} /> : null}
+            {state.url ? <CopyLink url={state.url} className={buttonClass} /> : null}
             {state.path ? (
-              <Link
-                href={state.path}
-                prefetch={false}
-                className="rounded-md border border-neutral-700 px-2.5 py-1 text-xs font-medium text-neutral-300 hover:border-neutral-400 hover:text-neutral-100"
-              >
+              <Link href={state.path} prefetch={false} className={buttonClass}>
                 Open
               </Link>
             ) : null}
             <button
               type="button"
               onClick={() => setOpen(false)}
-              className="px-2.5 py-1 text-xs text-neutral-500 hover:text-neutral-200"
+              className="px-1.5 py-1.5 text-xs text-ink-soft transition-colors hover:text-ink"
             >
               Close
             </button>
@@ -125,26 +123,26 @@ export function QuickAdd({
           <input type="hidden" name="ws" value={wsSlug} />
 
           <label className="block">
-            <span className={labelClass}>Title (the only required field)</span>
+            <span className={fieldLabelClass}>Title — the only required field</span>
             <input
               ref={titleRef}
               name="title"
               required
               minLength={3}
               maxLength={200}
-              className={inputClass}
+              className={fieldClass}
               placeholder="Restore same-campaign idempotency on lead ingest"
             />
           </label>
 
           <div className="grid grid-cols-2 gap-3">
             <label className="block">
-              <span className={labelClass}>Project</span>
+              <span className={fieldLabelClass}>Project</span>
               <select
                 name="projectSlug"
                 required
                 defaultValue={defaultProject ?? projects[0]?.slug ?? ""}
-                className={inputClass}
+                className={fieldClass}
               >
                 {projects.length === 0 ? <option value="">No projects yet</option> : null}
                 {projects.map((project) => (
@@ -155,8 +153,8 @@ export function QuickAdd({
               </select>
             </label>
             <label className="block">
-              <span className={labelClass}>Type</span>
-              <select name="decisionType" defaultValue="other" className={inputClass}>
+              <span className={fieldLabelClass}>Type</span>
+              <select name="decisionType" defaultValue="other" className={fieldClass}>
                 {DECISION_TYPES.map((type) => (
                   <option key={type} value={type}>
                     {type}
@@ -167,27 +165,18 @@ export function QuickAdd({
           </div>
 
           <label className="block">
-            <span className={labelClass}>What was decided (optional)</span>
-            <textarea name="statement" rows={3} maxLength={2000} className={inputClass} />
+            <span className={fieldLabelClass}>What was decided</span>
+            <textarea name="statement" rows={3} maxLength={2000} className={fieldClass} />
           </label>
 
           <label className="block">
-            <span className={labelClass}>Review by (required for a workaround)</span>
-            <input type="date" name="reviewBy" className={inputClass} />
+            <span className={fieldLabelClass}>Review by — required for a workaround</span>
+            <input type="date" name="reviewBy" className={fieldClass} />
           </label>
 
-          {state.error ? <p className="text-sm text-red-400">{state.error}</p> : null}
+          {state.error ? <p className="text-sm text-ink-challenged">{state.error}</p> : null}
 
-          <div className="flex gap-2 pt-1">
-            <button
-              type="submit"
-              name="initialStatus"
-              value="draft"
-              disabled={pending}
-              className={secondaryButtonClass}
-            >
-              Save draft
-            </button>
+          <div className="flex items-center gap-2 pt-1">
             <button
               type="submit"
               name="initialStatus"
@@ -195,7 +184,16 @@ export function QuickAdd({
               disabled={pending}
               className={primaryButtonClass}
             >
-              {pending ? "Saving…" : "Decided ✓"}
+              {pending ? "Filing…" : "File as decided"}
+            </button>
+            <button
+              type="submit"
+              name="initialStatus"
+              value="draft"
+              disabled={pending}
+              className={buttonClass}
+            >
+              Save as draft
             </button>
           </div>
         </form>

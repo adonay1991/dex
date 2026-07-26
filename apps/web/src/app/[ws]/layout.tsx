@@ -2,7 +2,9 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { signOut } from "@/app/login/actions";
 import { CommandPalette } from "@/components/command-palette";
+import { NavLink } from "@/components/nav-link";
 import { QuickAdd } from "@/components/quick-add";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { createClient } from "@/lib/supabase/server";
 
 export default async function WorkspaceLayout({
@@ -42,103 +44,116 @@ export default async function WorkspaceLayout({
       .eq("status", "draft"),
   ]);
 
-  return (
-    <div className="flex min-h-full">
-      <aside className="flex w-56 shrink-0 flex-col border-r border-neutral-800 p-4">
-        <div className="mb-6">
-          <Link href={`/${workspace.slug}`} className="font-mono text-lg font-bold">
-            dex
-          </Link>
-          <p className="mt-0.5 truncate text-xs text-neutral-500">{workspace.name}</p>
+  // The spine of the archive: sections, then the projects it is divided into, then the
+  // other archives. Rendered twice — as a fold-out on narrow screens and as a fixed
+  // binding from `lg` up — because a closed <details> cannot be forced open with CSS
+  // reliably across engines.
+  const spine = (
+    <div className="flex flex-1 flex-col gap-7">
+      <nav aria-label="Archive" className="space-y-6">
+        <ul>
+          <li>
+            <NavLink href={`/${workspace.slug}/triage`}>
+              <span>Triage</span>
+              {draftCount ? (
+                <span className="margin-note text-ink-draft tabular-nums">{draftCount}</span>
+              ) : null}
+            </NavLink>
+          </li>
+          <li>
+            <NavLink href={`/${workspace.slug}/health`}>
+              <span>Health</span>
+            </NavLink>
+          </li>
+          <li>
+            <NavLink href={`/${workspace.slug}/canvas`}>
+              <span>Canvas</span>
+            </NavLink>
+          </li>
+        </ul>
+
+        <div>
+          <p className="margin-note text-ink-soft mb-1.5 pl-2.5">Projects</p>
+          <ul>
+            {(projects ?? []).map((p) => (
+              <li key={p.slug}>
+                <NavLink href={`/${workspace.slug}/${p.slug}`}>
+                  <span className="truncate">{p.name}</span>
+                </NavLink>
+              </li>
+            ))}
+            {(projects ?? []).length === 0 ? (
+              <li className="pl-2.5 text-sm text-ink-soft">None yet</li>
+            ) : null}
+          </ul>
         </div>
 
-        <nav className="flex-1 space-y-6 text-sm">
-          <ul className="space-y-1">
-            <li>
-              <Link
-                href={`/${workspace.slug}/triage`}
-                prefetch={false}
-                className="flex items-center justify-between rounded px-2 py-1 text-neutral-300 hover:bg-neutral-900 hover:text-neutral-100"
-              >
-                <span>Triage</span>
-                {draftCount ? (
-                  <span className="rounded bg-neutral-800 px-1.5 text-[11px] tabular-nums text-neutral-300">
-                    {draftCount}
-                  </span>
-                ) : null}
-              </Link>
-            </li>
-            <li>
-              <Link
-                href={`/${workspace.slug}/health`}
-                prefetch={false}
-                className="block rounded px-2 py-1 text-neutral-300 hover:bg-neutral-900 hover:text-neutral-100"
-              >
-                Health
-              </Link>
-            </li>
-          </ul>
-
+        {(workspaces ?? []).length > 1 ? (
           <div>
-            <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-neutral-500">
-              Projects
-            </p>
-            <ul className="space-y-1">
-              {(projects ?? []).map((p) => (
-                <li key={p.slug}>
+            <p className="margin-note text-ink-soft mb-1.5 pl-2.5">Workspaces</p>
+            <ul>
+              {(workspaces ?? []).map((w) => (
+                <li key={w.slug}>
                   <Link
-                    href={`/${workspace.slug}/${p.slug}`}
+                    href={`/${w.slug}`}
                     prefetch={false}
-                    className="block truncate rounded px-2 py-1 text-neutral-300 hover:bg-neutral-900 hover:text-neutral-100"
+                    className={`block truncate border-l-2 border-transparent py-1.5 pr-2 pl-2.5 text-sm transition-colors hover:text-ink ${
+                      w.slug === workspace.slug ? "text-ink" : "text-ink-soft"
+                    }`}
                   >
-                    {p.name}
+                    {w.name}
                   </Link>
                 </li>
               ))}
             </ul>
           </div>
+        ) : null}
+      </nav>
 
-          {(workspaces ?? []).length > 1 ? (
-            <div>
-              <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-neutral-500">
-                Workspaces
-              </p>
-              <ul className="space-y-1">
-                {(workspaces ?? []).map((w) => (
-                  <li key={w.slug}>
-                    <Link
-                      href={`/${w.slug}`}
-                      prefetch={false}
-                      className={`block truncate rounded px-2 py-1 hover:bg-neutral-900 ${
-                        w.slug === workspace.slug ? "text-neutral-100" : "text-neutral-400"
-                      }`}
-                    >
-                      {w.name}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
-        </nav>
-
-        <div className="space-y-2 border-t border-neutral-800 pt-3 text-sm">
-          <Link
-            href={`/${workspace.slug}/settings/tokens`}
-            prefetch={false}
-            className="block rounded px-2 py-1 text-neutral-400 hover:bg-neutral-900 hover:text-neutral-100"
+      <div className="mt-auto space-y-0.5 border-t border-paper-line pt-3">
+        <ThemeToggle />
+        <NavLink href={`/${workspace.slug}/settings/tokens`} match={`/${workspace.slug}/settings`}>
+          <span>Settings</span>
+        </NavLink>
+        <form action={signOut}>
+          <button
+            type="submit"
+            className="w-full border-l-2 border-transparent py-1.5 pr-2 pl-2.5 text-left text-sm text-ink-soft transition-colors hover:border-paper-line hover:text-ink"
           >
-            Settings
+            Sign out
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="flex min-h-full flex-col lg:flex-row">
+      {/* Narrow screens: the binding folds into a header strip. */}
+      <details className="group border-b border-paper-line bg-paper-edge lg:hidden">
+        <summary className="flex cursor-pointer list-none items-baseline justify-between gap-3 px-4 py-3 [&::-webkit-details-marker]:hidden">
+          <span className="flex items-baseline gap-2">
+            <span className="font-display text-xl leading-none">dex</span>
+            <span className="margin-note text-ink-soft truncate">{workspace.name}</span>
+          </span>
+          <span className="margin-note flex items-center gap-1.5 text-ink-soft">
+            Sections
+            <span aria-hidden="true" className="transition-transform group-open:rotate-90">
+              ›
+            </span>
+          </span>
+        </summary>
+        <div className="px-4 pb-4">{spine}</div>
+      </details>
+
+      <aside className="hidden shrink-0 flex-col border-r border-paper-line bg-paper-edge px-4 py-5 lg:flex lg:w-60">
+        <div className="mb-7 pl-2.5">
+          <Link href={`/${workspace.slug}`} prefetch={false} className="inline-block">
+            <span className="font-display text-3xl leading-none tracking-tight">dex</span>
           </Link>
-          <form action={signOut}>
-            <button
-              type="submit"
-              className="w-full rounded px-2 py-1 text-left text-neutral-500 hover:bg-neutral-900 hover:text-neutral-300"
-            >
-              Sign out
-            </button>
-          </form>
+          <p className="margin-note text-ink-soft mt-1.5 truncate">{workspace.name}</p>
         </div>
+        {spine}
       </aside>
 
       <main className="min-w-0 flex-1">{children}</main>
@@ -151,6 +166,7 @@ export default async function WorkspaceLayout({
         commands={[
           { label: "Go to Triage", href: `/${workspace.slug}/triage` },
           { label: "Open Health", href: `/${workspace.slug}/health` },
+          { label: "Open Canvas", href: `/${workspace.slug}/canvas` },
           { label: "Settings · tokens", href: `/${workspace.slug}/settings/tokens` },
           { label: "Settings · members", href: `/${workspace.slug}/settings/members` },
           { label: "Settings · share links", href: `/${workspace.slug}/settings/shares` },

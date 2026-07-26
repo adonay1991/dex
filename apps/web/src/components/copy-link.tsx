@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { buttonClass } from "@/components/ui";
 
 /**
  * The permalink is the point of the product (DESIGN §1): copying it is a first-class
@@ -28,15 +29,7 @@ export function CopyLink({
   }
 
   return (
-    <button
-      type="button"
-      onClick={copy}
-      title={url}
-      className={
-        className ??
-        "rounded-md border border-neutral-700 px-2.5 py-1 text-xs font-medium text-neutral-300 hover:border-neutral-400 hover:text-neutral-100"
-      }
-    >
+    <button type="button" onClick={copy} title={url} className={className ?? buttonClass}>
       {copied ? "Copied ✓" : label}
     </button>
   );

@@ -22,7 +22,9 @@
     "@tailwindcss/postcss": "^4.3.3",
     "hono": "^4.12.32",
     "jose": "^6.2.4",
-    "nanoid": "^6.0.0"
+    "nanoid": "^6.0.0",
+    "@xyflow/react": "^12.11.2",
+    "@dagrejs/dagre": "^3.0.0"
   },
   "scripts": {
     "lint": "biome check .",

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 
@@ -24,8 +25,21 @@ export default async function WorkspaceHome({ params }: { params: Promise<{ ws: 
   if (firstProject) redirect(`/${ws}/${firstProject.slug}`);
 
   return (
-    <div className="flex min-h-full items-center justify-center p-8 text-sm text-neutral-400">
-      No projects yet — create one from Settings.
+    <div className="mx-auto flex min-h-full max-w-md flex-col justify-center px-5 py-12">
+      <p className="margin-note text-ink-soft">Empty shelves</p>
+      <p className="mt-2 font-display text-2xl leading-snug">No projects in this workspace.</p>
+      <p className="mt-3 text-sm text-ink-soft">
+        Every decision is filed under a project, and the first project of a workspace is created
+        together with it.{" "}
+        <Link
+          href="/new"
+          prefetch={false}
+          className="text-stamp underline-offset-4 hover:underline"
+        >
+          Start another workspace
+        </Link>
+        .
+      </p>
     </div>
   );
 }

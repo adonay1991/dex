@@ -98,7 +98,11 @@ export async function buildHealthReport(
     supabase
       .from("decision_event")
       .select(
-        "decision_id, occurred_at, body, decision:decision_id(id, number, title, status, decision_type, review_by)",
+        // Embed by TABLE name, never by column: every domain FK is composite
+        // ((x_id, workspace_id) → (id, workspace_id)) and PostgREST cannot resolve those
+        // by column. It answers PGRST200 and `?? []` turns the failure into an empty
+        // section that looks like "nothing to report".
+        "decision_id, occurred_at, body, decision(id, number, title, status, decision_type, review_by)",
       )
       .eq("workspace_id", workspaceId)
       .eq("event_type", "consequence_observed")
@@ -108,7 +112,8 @@ export async function buildHealthReport(
     supabase
       .from("decision_relation")
       .select(
-        "note, from:from_decision_id(id, number, title, status, decision_type, review_by), to:to_decision_id(id, number, title, status, decision_type, review_by)",
+        // Two FKs to the same table, so each side is disambiguated by constraint name.
+        "note, from:decision!decision_relation_from_decision_id_workspace_id_fkey(id, number, title, status, decision_type, review_by), to:decision!decision_relation_to_decision_id_workspace_id_fkey(id, number, title, status, decision_type, review_by)",
       )
       .eq("workspace_id", workspaceId)
       .eq("relation_type", "conflicts_with"),

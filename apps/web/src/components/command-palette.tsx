@@ -79,21 +79,25 @@ export function CommandPalette({ ws, commands }: { ws: string; commands: Command
     : q.trim().length < 2
       ? commands
       : [];
-  const items: Array<{ key: string; label: string; hint?: string; href: string }> = [
-    ...filteredCommands.map((c) => ({ key: `cmd:${c.href}`, label: c.label, href: c.href })),
-    ...results.map((r) => ({
-      key: r.id,
-      label: `${r.ref} ${r.title}`,
-      hint: r.via ? `evidence: ${r.via}` : r.status,
-      href: r.href,
-    })),
-  ];
+  const items: Array<{ key: string; docket?: string; label: string; hint?: string; href: string }> =
+    [
+      ...filteredCommands.map((c) => ({ key: `cmd:${c.href}`, label: c.label, href: c.href })),
+      ...results.map((r) => ({
+        key: r.id,
+        docket: r.ref,
+        label: r.title,
+        hint: r.via ? `evidence · ${r.via}` : r.status,
+        href: r.href,
+      })),
+    ];
 
   if (!open) return null;
 
   return (
     // Escape closes it (window listener above); the backdrop button is the mouse escape.
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/60 p-4 pt-[12vh]">
+    // The scrim stays plain black in both modes: a semantic ink inverts in the dark and
+    // would wash the page out instead of sinking it.
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 pt-[12vh]">
       <button
         type="button"
         aria-label="Close search"
@@ -102,8 +106,8 @@ export function CommandPalette({ ws, commands }: { ws: string; commands: Command
       />
       <dialog
         open
-        aria-label="Search"
-        className="relative w-full max-w-lg overflow-hidden rounded-lg border border-neutral-700 bg-neutral-900 p-0 text-neutral-100 shadow-2xl"
+        aria-label="Search the archive"
+        className="relative w-full max-w-lg overflow-hidden rounded-[3px] border border-paper-line bg-paper p-0 text-ink shadow-2xl"
       >
         <input
           ref={inputRef}
@@ -127,13 +131,15 @@ export function CommandPalette({ ws, commands }: { ws: string; commands: Command
               }
             }
           }}
-          placeholder="Search decisions, events, evidence… (> for commands)"
-          className="w-full border-b border-neutral-800 bg-transparent px-4 py-3 text-sm outline-none"
+          placeholder="Search decisions, events, evidence — “>” for commands"
+          className="w-full border-b border-paper-line bg-transparent px-4 py-3 text-sm outline-none placeholder:text-ink-soft"
         />
         <ul className="max-h-80 overflow-y-auto">
           {items.length === 0 ? (
-            <li className="px-4 py-6 text-center text-xs text-neutral-500">
-              {q.trim().length < 2 ? "Type to search" : "No matches"}
+            <li className="px-4 py-6 text-center">
+              <span className="margin-note text-ink-soft">
+                {q.trim().length < 2 ? "Type to search" : "No matches"}
+              </span>
             </li>
           ) : (
             items.map((item, i) => (
@@ -145,15 +151,18 @@ export function CommandPalette({ ws, commands }: { ws: string; commands: Command
                     setOpen(false);
                     router.push(item.href);
                   }}
-                  className={`flex w-full items-baseline justify-between gap-3 px-4 py-2 text-left text-sm ${
-                    i === active ? "bg-neutral-800" : ""
+                  className={`flex w-full items-baseline gap-3 px-4 py-2 text-left text-sm ${
+                    i === active ? "bg-paper-edge" : ""
                   }`}
                 >
-                  <span className="truncate">{item.label}</span>
-                  {item.hint ? (
-                    <span className="shrink-0 text-[11px] uppercase text-neutral-500">
-                      {item.hint}
+                  {item.docket ? (
+                    <span className="shrink-0 font-mono text-docket text-ink-soft">
+                      {item.docket}
                     </span>
+                  ) : null}
+                  <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                  {item.hint ? (
+                    <span className="margin-note text-ink-soft shrink-0">{item.hint}</span>
                   ) : null}
                 </button>
               </li>

@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { NavLink } from "@/components/nav-link";
 
 export default async function SettingsLayout({
   children,
@@ -10,32 +10,28 @@ export default async function SettingsLayout({
   const { ws } = await params;
 
   return (
-    <div className="mx-auto max-w-3xl p-8">
-      <h1 className="text-lg font-semibold tracking-tight">Settings</h1>
-      <nav className="mt-4 flex gap-4 border-b border-neutral-800 pb-2 text-sm">
-        <Link
-          href={`/${ws}/settings/tokens`}
-          prefetch={false}
-          className="text-neutral-300 hover:text-neutral-100"
-        >
+    <div className="mx-auto max-w-3xl px-5 py-8 pb-28 sm:px-8">
+      <header>
+        <p className="margin-note text-ink-soft">Workspace</p>
+        <h1 className="mt-1 font-display text-3xl leading-tight tracking-tight">Settings</h1>
+      </header>
+
+      <nav
+        aria-label="Settings"
+        className="mt-6 flex gap-6 overflow-x-auto border-b border-paper-line"
+      >
+        <NavLink href={`/${ws}/settings/tokens`} variant="tab">
           API tokens
-        </Link>
-        <Link
-          href={`/${ws}/settings/members`}
-          prefetch={false}
-          className="text-neutral-300 hover:text-neutral-100"
-        >
+        </NavLink>
+        <NavLink href={`/${ws}/settings/members`} variant="tab">
           Members
-        </Link>
-        <Link
-          href={`/${ws}/settings/shares`}
-          prefetch={false}
-          className="text-neutral-300 hover:text-neutral-100"
-        >
+        </NavLink>
+        <NavLink href={`/${ws}/settings/shares`} variant="tab">
           Share links
-        </Link>
+        </NavLink>
       </nav>
-      <div className="mt-6">{children}</div>
+
+      <div className="mt-8">{children}</div>
     </div>
   );
 }

@@ -79,7 +79,8 @@ export async function buildWorkspaceDigest(wsSlug: string): Promise<WorkspaceDig
       .order("decided_at", { ascending: false }),
     db
       .from("decision_event")
-      .select("decision:decision_id(number, title)")
+      // By table name: the FK is composite and PostgREST cannot embed it by column.
+      .select("decision(number, title)")
       .eq("workspace_id", ws.id)
       .eq("event_type", "consequence_observed")
       .gte("recorded_at", weekAgo),

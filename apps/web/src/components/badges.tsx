@@ -1,38 +1,33 @@
 import type { DecisionStatus, DecisionType } from "@dex/core";
-import { STATUS_BADGE, shortDate, TYPE_BADGE } from "@/lib/format";
+import { StatusMark } from "@/components/ui";
+import { shortDate, TYPE_BADGE } from "@/lib/format";
 
-// Status is never color alone: symbol + text label, always (DESIGN §8).
+// Status is never color alone: symbol + text label, always (DESIGN §8). The archive marks
+// are defined once in components/ui.tsx; these are the dense variants used inside rows.
 
+/** The four-letter classification code, the way it is written on a file tab. */
 export function TypeBadge({ type }: { type: DecisionType }) {
   return (
-    <span
-      title={type}
-      className="rounded border border-neutral-700 px-1.5 py-0.5 font-mono text-[10px] tracking-wide text-neutral-400"
-    >
+    <span title={type} className="margin-note text-ink-faint">
       {TYPE_BADGE[type]}
     </span>
   );
 }
 
 export function StatusBadge({ status }: { status: DecisionStatus }) {
-  const badge = STATUS_BADGE[status];
-  return (
-    <span
-      className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[10px] font-medium ${badge.className}`}
-    >
-      <span aria-hidden="true">{badge.symbol}</span>
-      {badge.label}
-    </span>
-  );
+  return <StatusMark status={status} />;
 }
 
-/** Derived overlay, not a status: a decided decision past its review date. */
+/**
+ * Derived overlay, not a status (DESIGN §3): a decided decision past its review date.
+ * Written in red ink in the margin, the way a reader flags a page that needs revisiting.
+ */
 export function ReviewOverdueBadge({ reviewBy }: { reviewBy: string }) {
   return (
-    <span className="inline-flex items-center gap-1 rounded border border-amber-500/50 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-amber-400">
+    <span className="inline-flex items-center gap-1 text-xs text-ink-challenged">
       <span aria-hidden="true">⌛</span>
-      REVIEW OVERDUE
-      <span className="font-sans text-neutral-400">since {shortDate(reviewBy)}</span>
+      <span className="font-medium">Review overdue</span>
+      <span className="text-ink-faint">since {shortDate(reviewBy)}</span>
     </span>
   );
 }

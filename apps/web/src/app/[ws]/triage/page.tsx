@@ -1,20 +1,17 @@
+import type { DecisionType } from "@dex/core";
 import { formatDecisionRef } from "@dex/core";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { discardDraft, promoteAllDrafts, promoteDraft } from "@/actions/triage";
+import { buttonClass, Docket, primaryButtonClass, StatusMark, TypeLabel } from "@/components/ui";
+import { relativeAge } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
 
 // Agent captures are born `draft` (contract §4.8): this queue is where a human turns
-// them into decisions — the one gesture the model never performs on its own.
-
-function relativeAge(iso: string): string {
-  const days = Math.floor((Date.now() - Date.parse(iso)) / 86_400_000);
-  if (days < 1) return "today";
-  if (days === 1) return "1d ago";
-  return `${days}d ago`;
-}
+// them into decisions — the one gesture the model never performs on its own. Until then
+// they are ruled in pencil: filed, but not yet inked into the record.
 
 export default async function TriagePage({ params }: { params: Promise<{ ws: string }> }) {
   const { ws } = await params;
@@ -30,7 +27,9 @@ export default async function TriagePage({ params }: { params: Promise<{ ws: str
   const { data: drafts } = await supabase
     .from("decision")
     .select(
-      "id, number, title, statement, decision_type, captured_via, created_at, project:project_id(slug, name)",
+      // Composite foreign keys must be embedded by TABLE name; embedding by column
+      // (`project:project_id`) fails with PGRST200 and silently returns no rows.
+      "id, number, title, statement, decision_type, captured_via, created_at, project(slug, name), author:created_by(display_name)",
     )
     .eq("workspace_id", workspace.id)
     .eq("status", "draft")
@@ -39,70 +38,73 @@ export default async function TriagePage({ params }: { params: Promise<{ ws: str
   const rows = drafts ?? [];
 
   return (
-    <div className="p-6">
-      <div className="mb-5 flex items-start justify-between gap-4">
+    <div className="mx-auto max-w-4xl px-5 py-8 pb-28 sm:px-8">
+      <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-lg font-semibold">Triage — {workspace.name}</h1>
-          <p className="mt-0.5 text-sm text-neutral-500">
-            Drafts awaiting a human gesture. Captures from agents and the CLI land here.
+          <p className="margin-note text-ink-soft">Unfiled · {rows.length}</p>
+          <h1 className="mt-1 font-display text-3xl leading-tight tracking-tight">Triage</h1>
+          <p className="mt-1.5 max-w-lg text-sm text-ink-soft">
+            Captures from agents and the CLI land here as drafts. Promoting one is the human gesture
+            that puts it on the record.
           </p>
         </div>
         {rows.length > 1 ? (
           <form action={promoteAllDrafts}>
             <input type="hidden" name="ws" value={workspace.slug} />
-            <button
-              type="submit"
-              className="rounded-md border border-neutral-700 px-2.5 py-1.5 text-xs hover:border-neutral-400"
-            >
-              Promote all ({rows.length})
+            <button type="submit" className={buttonClass}>
+              Promote all {rows.length}
             </button>
           </form>
         ) : null}
-      </div>
+      </header>
 
       {rows.length === 0 ? (
-        <p className="text-sm text-neutral-500">
-          Nothing to review. Drafts captured by agents (or with <code>--draft</code>) show up here.
+        <p className="mt-10 font-display text-lg text-ink-soft">
+          Nothing waiting. Drafts captured by an agent — or with{" "}
+          <code className="font-mono text-base">--draft</code> — appear here.
         </p>
       ) : (
-        <ul className="space-y-2">
+        <ul className="mt-8">
           {rows.map((d) => {
             const project = d.project as unknown as { slug: string; name: string } | null;
+            const author = d.author as unknown as { display_name: string } | null;
             return (
-              <li
-                key={d.id}
-                className="rounded-lg border border-neutral-800 p-3 hover:border-neutral-700"
-              >
-                <div className="flex items-start justify-between gap-4">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2 text-xs text-neutral-500">
-                      <span className="font-mono">{formatDecisionRef(d.number)}</span>
-                      <span className="rounded border border-neutral-700 px-1.5 py-0.5 uppercase">
-                        {d.decision_type}
-                      </span>
-                      <span>via {d.captured_via}</span>
-                      <span>· {relativeAge(d.created_at)}</span>
-                      {project ? <span>· {project.name}</span> : null}
-                    </div>
+              <li key={d.id} className="ledger-row border-dashed">
+                <div className="flex flex-wrap items-baseline gap-x-2 sm:flex-col sm:gap-0.5">
+                  <Docket>{formatDecisionRef(d.number)}</Docket>
+                  <span className="margin-note text-ink-soft">{relativeAge(d.created_at)}</span>
+                </div>
+
+                <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-4 gap-y-3">
+                  <div className="min-w-0 flex-1 basis-full sm:basis-0">
                     <Link
                       href={`/${workspace.slug}/d/${formatDecisionRef(d.number)}`}
                       prefetch={false}
-                      className="mt-1 block text-sm font-medium hover:underline"
+                      className="font-display text-[1.0625rem] leading-snug transition-colors hover:text-stamp"
                     >
                       {d.title}
                     </Link>
                     {d.statement ? (
-                      <p className="mt-1 line-clamp-2 text-xs text-neutral-400">{d.statement}</p>
+                      <p className="mt-1 line-clamp-2 text-sm text-ink-soft">{d.statement}</p>
                     ) : null}
+                    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+                      <StatusMark status="draft" />
+                      <TypeLabel type={d.decision_type as DecisionType} />
+                      <span className="margin-note text-ink-soft">via {d.captured_via}</span>
+                      {author ? (
+                        <span className="margin-note text-ink-soft">by {author.display_name}</span>
+                      ) : null}
+                      {project ? (
+                        <span className="margin-note text-ink-soft">{project.name}</span>
+                      ) : null}
+                    </div>
                   </div>
-                  <div className="flex shrink-0 gap-1">
+
+                  <div className="flex shrink-0 items-center gap-3">
                     <form action={promoteDraft}>
                       <input type="hidden" name="decisionId" value={d.id} />
                       <input type="hidden" name="ws" value={workspace.slug} />
-                      <button
-                        type="submit"
-                        className="rounded border border-neutral-700 px-2 py-1 text-xs hover:border-neutral-400"
-                      >
+                      <button type="submit" className={primaryButtonClass}>
                         Promote to decided
                       </button>
                     </form>
@@ -111,7 +113,7 @@ export default async function TriagePage({ params }: { params: Promise<{ ws: str
                       <input type="hidden" name="ws" value={workspace.slug} />
                       <button
                         type="submit"
-                        className="rounded border border-neutral-800 px-2 py-1 text-xs text-neutral-500 hover:border-neutral-600 hover:text-neutral-300"
+                        className="rounded-[3px] px-1 py-1.5 text-xs text-ink-soft transition-colors hover:text-ink-challenged"
                       >
                         Discard
                       </button>
