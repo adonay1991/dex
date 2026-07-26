@@ -69,14 +69,34 @@ export async function createToken(_prev: TokenState, formData: FormData): Promis
 export async function revokeToken(formData: FormData): Promise<void> {
   const id = formData.get("tokenId");
   const workspaceSlug = formData.get("workspaceSlug");
-  if (typeof id !== "string" || typeof workspaceSlug !== "string") return;
+  if (typeof id !== "string" || typeof workspaceSlug !== "string") {
+    throw new Error("could not revoke the token: malformed request");
+  }
 
   const supabase = await createClient();
-  await supabase
+  // RLS filters rows instead of raising, so a denied revoke comes back as `error: null`
+  // with nothing changed. A leaked token reported as revoked while it still works is the
+  // worst thing this screen can say, so the returned rows are what decides.
+  const { data, error } = await supabase
     .from("api_token")
     .update({ revoked_at: new Date().toISOString() })
     .eq("id", id)
-    .is("revoked_at", null);
+    .is("revoked_at", null)
+    .select("id");
+  if (error) throw new Error(`could not revoke the token: ${error.message}`);
+  if (!data?.length) {
+    // Zero rows has two very different causes and they must not share an answer: the token
+    // was already revoked (a stale tab, a double submit — the goal is already met), or the
+    // policy refused and the token is still live. Only the second one is a failure.
+    const { data: existing } = await supabase
+      .from("api_token")
+      .select("revoked_at")
+      .eq("id", id)
+      .maybeSingle();
+    if (!(existing as { revoked_at: string | null } | null)?.revoked_at) {
+      throw new Error("could not revoke the token: it does not exist, or it is not yours");
+    }
+  }
 
   revalidatePath(`/${workspaceSlug}/settings/tokens`);
 }

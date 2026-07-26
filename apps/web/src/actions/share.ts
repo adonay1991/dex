@@ -52,6 +52,18 @@ export async function createShareLink(_prev: ShareState, formData: FormData): Pr
 export async function revokeShareLink(formData: FormData) {
   const id = String(formData.get("shareId"));
   const supabase = await createClient();
-  await supabase.from("share_link").update({ revoked_at: new Date().toISOString() }).eq("id", id);
+
+  // RLS filters rows instead of raising, so a denied revoke comes back as `error: null`
+  // with nothing changed: the returned rows are the only proof the link is really dead.
+  const { data, error } = await supabase
+    .from("share_link")
+    .update({ revoked_at: new Date().toISOString() })
+    .eq("id", id)
+    .select("id");
+  if (error) throw new Error(`could not revoke the share link: ${error.message}`);
+  if (!data?.length) {
+    throw new Error("could not revoke the share link: it does not exist, or it is not yours");
+  }
+
   revalidatePath("/", "layout");
 }
