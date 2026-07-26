@@ -1,6 +1,7 @@
 import "server-only";
 import { formatDecisionRef } from "@dex/core";
 import { appUrl as appUrlOf } from "@/lib/app-url";
+import { EVENT_WITH_DECISION_BRIEF } from "@/lib/embeds";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 // Weekly digest + "decisions this week" — the payoff loop (DESIGN §7): the ONE push
@@ -79,8 +80,7 @@ export async function buildWorkspaceDigest(wsSlug: string): Promise<WorkspaceDig
       .order("decided_at", { ascending: false }),
     db
       .from("decision_event")
-      // By table name: the FK is composite and PostgREST cannot embed it by column.
-      .select("decision(number, title)")
+      .select(EVENT_WITH_DECISION_BRIEF)
       .eq("workspace_id", ws.id)
       .eq("event_type", "consequence_observed")
       .gte("recorded_at", weekAgo),

@@ -1,5 +1,6 @@
 import { formatDecisionRef } from "@dex/core";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { EVENT_WITH_DECISION, RELATION_WITH_BOTH_SIDES } from "@/lib/embeds";
 
 // Health / Impact (DESIGN §8): the view you open before a meeting — what is at risk,
 // what expired, and where the receipts are. Every section is a query with an inline
@@ -97,13 +98,9 @@ export async function buildHealthReport(
     ),
     supabase
       .from("decision_event")
-      .select(
-        // Embed by TABLE name, never by column: every domain FK is composite
-        // ((x_id, workspace_id) → (id, workspace_id)) and PostgREST cannot resolve those
-        // by column. It answers PGRST200 and `?? []` turns the failure into an empty
-        // section that looks like "nothing to report".
-        "decision_id, occurred_at, body, decision(id, number, title, status, decision_type, review_by)",
-      )
+      // Declared in lib/embeds.ts so embeds.test.ts runs it against the real PostgREST:
+      // a composite FK embedded by column is rejected silently and empties this section.
+      .select(EVENT_WITH_DECISION)
       .eq("workspace_id", workspaceId)
       .eq("event_type", "consequence_observed")
       .gte("occurred_at", ninetyDaysAgo)
@@ -111,10 +108,7 @@ export async function buildHealthReport(
     supabase.from("evidence").select("decision_id").eq("workspace_id", workspaceId),
     supabase
       .from("decision_relation")
-      .select(
-        // Two FKs to the same table, so each side is disambiguated by constraint name.
-        "note, from:decision!decision_relation_from_decision_id_workspace_id_fkey(id, number, title, status, decision_type, review_by), to:decision!decision_relation_to_decision_id_workspace_id_fkey(id, number, title, status, decision_type, review_by)",
-      )
+      .select(RELATION_WITH_BOTH_SIDES)
       .eq("workspace_id", workspaceId)
       .eq("relation_type", "conflicts_with"),
     scope(
