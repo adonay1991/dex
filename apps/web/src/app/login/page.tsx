@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
+import { use, useActionState } from "react";
 import { fieldClass, fieldLabelClass, primaryButtonClass, Rule } from "@/components/ui";
 import { type AuthState, signIn, signUp } from "./actions";
 
@@ -8,7 +8,10 @@ const initial: AuthState = {};
 
 // The cover of the archive: the name, one line saying what is kept inside, and the
 // smallest possible door.
-export default function LoginPage() {
+export default function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string }> }) {
+  // Someone arriving from an invitation link must come back to it after signing in,
+  // instead of landing on the workspace picker. The action re-checks the path.
+  const { next } = use(searchParams);
   const [signInState, signInAction, signInPending] = useActionState(signIn, initial);
   const [signUpState, signUpAction, signUpPending] = useActionState(signUp, initial);
   const state = signUpState.error || signUpState.message ? signUpState : signInState;
@@ -25,6 +28,7 @@ export default function LoginPage() {
         <Rule className="my-7" />
 
         <form className="space-y-4">
+          {next ? <input type="hidden" name="next" value={next} /> : null}
           <label className="block">
             <span className={fieldLabelClass}>Email</span>
             <input name="email" type="email" required autoComplete="email" className={fieldClass} />
