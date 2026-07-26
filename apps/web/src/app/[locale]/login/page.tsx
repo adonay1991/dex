@@ -2,6 +2,7 @@
 
 import { use, useActionState } from "react";
 import { fieldClass, fieldLabelClass, primaryButtonClass, Rule } from "@/components/ui";
+import { useDict } from "@/i18n/provider";
 import { type AuthState, signIn, signUp } from "./actions";
 
 const initial: AuthState = {};
@@ -12,6 +13,7 @@ export default function LoginPage({ searchParams }: { searchParams: Promise<{ ne
   // Someone arriving from an invitation link must come back to it after signing in,
   // instead of landing on the workspace picker. The action re-checks the path.
   const { next } = use(searchParams);
+  const dict = useDict();
   const [signInState, signInAction, signInPending] = useActionState(signIn, initial);
   const [signUpState, signUpAction, signUpPending] = useActionState(signUp, initial);
   const state = signUpState.error || signUpState.message ? signUpState : signInState;
@@ -22,7 +24,7 @@ export default function LoginPage({ searchParams }: { searchParams: Promise<{ ne
       <div className="w-full max-w-sm">
         <h1 className="font-display text-5xl leading-none tracking-tight">dex</h1>
         <p className="mt-4 font-display text-lg leading-snug text-ink-soft">
-          A ledger of decisions: what was decided, why, and what happened next.
+          {dict.common.tagline}
         </p>
 
         <Rule className="my-7" />
@@ -30,11 +32,11 @@ export default function LoginPage({ searchParams }: { searchParams: Promise<{ ne
         <form className="space-y-4">
           {next ? <input type="hidden" name="next" value={next} /> : null}
           <label className="block">
-            <span className={fieldLabelClass}>Email</span>
+            <span className={fieldLabelClass}>{dict.settings.login.email}</span>
             <input name="email" type="email" required autoComplete="email" className={fieldClass} />
           </label>
           <label className="block">
-            <span className={fieldLabelClass}>Password</span>
+            <span className={fieldLabelClass}>{dict.settings.login.password}</span>
             <input
               name="password"
               type="password"
@@ -55,7 +57,7 @@ export default function LoginPage({ searchParams }: { searchParams: Promise<{ ne
               disabled={pending}
               className={`${primaryButtonClass} px-4 py-2 text-sm`}
             >
-              {signInPending ? "Signing in…" : "Sign in"}
+              {signInPending ? dict.settings.login.signingIn : dict.settings.login.signIn}
             </button>
             <button
               type="submit"
@@ -63,12 +65,12 @@ export default function LoginPage({ searchParams }: { searchParams: Promise<{ ne
               disabled={pending}
               className="text-sm text-ink-soft underline-offset-4 transition-colors hover:text-stamp hover:underline disabled:opacity-50"
             >
-              {signUpPending ? "Creating…" : "Create an account"}
+              {signUpPending ? dict.settings.login.creating : dict.settings.login.createAccount}
             </button>
           </div>
         </form>
 
-        <p className="margin-note text-ink-soft mt-10">Entries are appended, never rewritten</p>
+        <p className="margin-note text-ink-soft mt-10">{dict.settings.login.footer}</p>
       </div>
     </main>
   );

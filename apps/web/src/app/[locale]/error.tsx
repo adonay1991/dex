@@ -1,6 +1,7 @@
 "use client";
 
 import { buttonClass } from "@/components/ui";
+import { useDict } from "@/i18n/provider";
 
 // Server Actions that must not report a false success — revoking a share link, a token or
 // an invitation — throw instead of returning state, because a <form action> gives them
@@ -14,15 +15,21 @@ export default function ErrorBoundary({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  const dict = useDict();
+
   return (
     <div className="mx-auto flex min-h-full max-w-md flex-col justify-center px-5 py-12">
-      <p className="margin-note text-ink-challenged">Errata</p>
-      <p className="mt-2 font-display text-2xl leading-snug">That did not go through.</p>
+      <p className="margin-note text-ink-challenged">{dict.errors.eyebrow}</p>
+      <p className="mt-2 font-display text-2xl leading-snug">{dict.errors.title}</p>
       <p className="prose-record mt-3 text-sm">{error.message}</p>
-      {error.digest ? <p className="margin-note mt-3">Reference {error.digest}</p> : null}
+      {error.digest ? (
+        <p className="margin-note mt-3">
+          {dict.errors.reference} {error.digest}
+        </p>
+      ) : null}
       <p className="mt-6">
         <button type="button" onClick={reset} className={buttonClass}>
-          Try again
+          {dict.common.tryAgain}
         </button>
       </p>
     </div>
