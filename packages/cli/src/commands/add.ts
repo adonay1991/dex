@@ -17,6 +17,7 @@ import {
   requireIsoDate,
 } from "../flags";
 import { emitHelp } from "../help";
+import type { Messages } from "../i18n";
 import { emitJsonOk, paintStatus } from "../output";
 
 /** Flags of the capture path; `supersede` reuses them for the successor decision. */
@@ -51,34 +52,31 @@ export const ADD_FLAG_TOKENS: readonly string[] = [
  * `draft` for agent tokens).
  */
 export function buildCreateInput(
+  t: Messages,
   title: string,
   values: FlagValues,
   context: WorkspaceContext,
 ): CreateDecisionInput {
-  if (title.trim().length < 3) {
-    throw usageError("the title must be at least 3 characters");
-  }
+  if (title.trim().length < 3) throw usageError(t.add.titleTooShort);
 
   const typeFlag = flagString(values, "type");
-  const decisionType = typeFlag ? requireDecisionType(typeFlag) : undefined;
+  const decisionType = typeFlag ? requireDecisionType(t, typeFlag) : undefined;
   const reviewByFlag = flagString(values, "review-by");
-  const reviewBy = reviewByFlag ? requireIsoDate(reviewByFlag, "--review-by") : undefined;
+  const reviewBy = reviewByFlag ? requireIsoDate(t, reviewByFlag, "--review-by") : undefined;
 
   if (decisionType === "workaround" && !reviewBy) {
-    throw usageError(
-      "a workaround needs --review-by YYYY-MM-DD (temporary debt must carry a review date)",
-    );
+    throw usageError(t.add.workaroundNeedsReview);
   }
 
   const statusFlag = flagString(values, "status");
   const initialStatus = flagBool(values, "draft")
     ? ("draft" as const)
     : statusFlag
-      ? requireInitialStatus(statusFlag)
+      ? requireInitialStatus(t, statusFlag)
       : ("decided" as const);
 
   const dateFlag = flagString(values, "date");
-  const occurredAt = dateFlag ? dateToOccurredAt(requireIsoDate(dateFlag, "--date")) : undefined;
+  const occurredAt = dateFlag ? dateToOccurredAt(requireIsoDate(t, dateFlag, "--date")) : undefined;
 
   const tags = flagList(values, "tag");
   const links = flagList(values, "link");
@@ -113,6 +111,7 @@ export function buildCreateInput(
  * with the message that tells an agent what to do instead (DESIGN §4.8).
  */
 export async function createDecision(
+  t: Messages,
   client: DexClient,
   input: CreateDecisionInput,
   options: { force?: boolean; idempotencyKey?: string },
@@ -127,11 +126,11 @@ export async function createDecision(
       const duplicate = error.duplicate;
       const lines = duplicate
         ? [
-            `Similar decision exists: ${duplicate.ref} ${duplicate.title}`.trimEnd(),
+            t.add.duplicateFound(duplicate.ref, duplicate.title).trimEnd(),
             duplicate.url,
-            `Use --force to create anyway, or \`dex event ${duplicate.ref} noted "<what changed>"\``,
+            t.add.duplicateAdvice(duplicate.ref),
           ].filter((line) => line !== "")
-        : [error.message, "Use --force to create anyway."];
+        : [error.message, t.add.duplicateAdviceShort];
       throw new DuplicateCliError(lines.join("\n"), duplicate);
     }
     throw error;
@@ -143,11 +142,9 @@ export async function runAdd(ctx: Ctx): Promise<number> {
   if (flagBool(values, "help")) return emitHelp(ctx, "add");
 
   const title = positionals[0];
-  if (!title) throw usageError('missing title — dex "<title>" [flags]');
+  if (!title) throw usageError(ctx.t.add.missingTitle);
   if (positionals.length > 1) {
-    throw usageError(
-      `unexpected extra arguments (${positionals.slice(1).join(" ")}) — quote the whole title`,
-    );
+    throw usageError(ctx.t.add.extraArguments(positionals.slice(1).join(" ")));
   }
 
   const { client, config } = await openSession(ctx);
@@ -156,8 +153,8 @@ export async function runAdd(ctx: Ctx): Promise<number> {
     project: flagString(values, "project"),
   });
 
-  const input = buildCreateInput(title, values, context);
-  const decision = await createDecision(client, input, {
+  const input = buildCreateInput(ctx.t, title, values, context);
+  const decision = await createDecision(ctx.t, client, input, {
     force: flagBool(values, "force"),
     idempotencyKey: flagString(values, "idempotency-key"),
   });
@@ -178,7 +175,7 @@ export async function runAdd(ctx: Ctx): Promise<number> {
   }
 
   const scope = context.project ?? context.workspace;
-  ctx.out(`Created ${decision.ref} · ${paintStatus(ctx.color, decision.status)} · ${scope}`);
+  ctx.out(ctx.t.add.created(decision.ref, paintStatus(ctx.color, decision.status), scope));
   ctx.out(url);
   return EXIT.OK;
 }

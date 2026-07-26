@@ -13,9 +13,9 @@ export interface Session {
 
 /** Reads config + env and builds an authenticated client (exit 3 when no token). */
 export async function openSession(ctx: Ctx): Promise<Session> {
-  const config = await readConfig(ctx.env);
+  const config = await readConfig(ctx.t, ctx.env);
   const auth = resolveAuth(config, ctx.env);
-  const token = requireToken(auth);
+  const token = requireToken(ctx.t, auth);
   const client = new DexClient({
     baseUrl: auth.apiUrl,
     token,
@@ -47,12 +47,7 @@ export async function resolveWorkspaceContext(
     file: file?.values ?? null,
     config,
   });
-  if (!resolved) {
-    throw usageError(
-      "no workspace in context — pass --workspace <slug>, add a .dex.toml to this repo " +
-        '(workspace = "…"), or set a default with `dex use <workspace>`',
-    );
-  }
+  if (!resolved) throw usageError(ctx.t.context.noWorkspace);
   return resolved;
 }
 

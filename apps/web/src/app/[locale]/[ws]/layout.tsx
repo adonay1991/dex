@@ -6,6 +6,8 @@ import { LocaleToggle } from "@/components/locale-toggle";
 import { NavLink } from "@/components/nav-link";
 import { QuickAdd } from "@/components/quick-add";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { isLocale } from "@/i18n/config";
+import { getDictionary } from "@/i18n/get-dictionary";
 import { createClient } from "@/lib/supabase/server";
 
 export default async function WorkspaceLayout({
@@ -13,9 +15,11 @@ export default async function WorkspaceLayout({
   params,
 }: {
   children: React.ReactNode;
-  params: Promise<{ ws: string }>;
+  params: Promise<{ locale: string; ws: string }>;
 }) {
-  const { ws } = await params;
+  const { locale, ws } = await params;
+  if (!isLocale(locale)) notFound();
+  const { common, shell } = await getDictionary(locale);
   const supabase = await createClient();
 
   const {
@@ -51,11 +55,11 @@ export default async function WorkspaceLayout({
   // reliably across engines.
   const spine = (
     <div className="flex flex-1 flex-col gap-7">
-      <nav aria-label="Archive" className="space-y-6">
+      <nav aria-label={shell.nav.archiveLabel} className="space-y-6">
         <ul>
           <li>
             <NavLink href={`/${workspace.slug}/triage`}>
-              <span>Triage</span>
+              <span>{shell.nav.triage}</span>
               {draftCount ? (
                 <span className="margin-note text-ink-draft tabular-nums">{draftCount}</span>
               ) : null}
@@ -63,18 +67,18 @@ export default async function WorkspaceLayout({
           </li>
           <li>
             <NavLink href={`/${workspace.slug}/health`}>
-              <span>Health</span>
+              <span>{shell.nav.health}</span>
             </NavLink>
           </li>
           <li>
             <NavLink href={`/${workspace.slug}/canvas`}>
-              <span>Canvas</span>
+              <span>{shell.nav.canvas}</span>
             </NavLink>
           </li>
         </ul>
 
         <div>
-          <p className="margin-note text-ink-soft mb-1.5 pl-2.5">Projects</p>
+          <p className="margin-note text-ink-soft mb-1.5 pl-2.5">{shell.nav.projects}</p>
           <ul>
             {(projects ?? []).map((p) => (
               <li key={p.slug}>
@@ -84,11 +88,11 @@ export default async function WorkspaceLayout({
               </li>
             ))}
             {(projects ?? []).length === 0 ? (
-              <li className="pl-2.5 text-sm text-ink-soft">None yet</li>
+              <li className="pl-2.5 text-sm text-ink-soft">{shell.nav.noProjects}</li>
             ) : null}
             <li>
               <NavLink href={`/${workspace.slug}/settings/projects`}>
-                <span className="truncate text-ink-soft">+ New project</span>
+                <span className="truncate text-ink-soft">{shell.nav.newProject}</span>
               </NavLink>
             </li>
           </ul>
@@ -96,7 +100,7 @@ export default async function WorkspaceLayout({
 
         {(workspaces ?? []).length > 1 ? (
           <div>
-            <p className="margin-note text-ink-soft mb-1.5 pl-2.5">Workspaces</p>
+            <p className="margin-note text-ink-soft mb-1.5 pl-2.5">{shell.nav.workspaces}</p>
             <ul>
               {(workspaces ?? []).map((w) => (
                 <li key={w.slug}>
@@ -120,14 +124,14 @@ export default async function WorkspaceLayout({
         <ThemeToggle />
         <LocaleToggle />
         <NavLink href={`/${workspace.slug}/settings/tokens`} match={`/${workspace.slug}/settings`}>
-          <span>Settings</span>
+          <span>{common.settings}</span>
         </NavLink>
         <form action={signOut}>
           <button
             type="submit"
             className="w-full border-l-2 border-transparent py-1.5 pr-2 pl-2.5 text-left text-sm text-ink-soft transition-colors hover:border-paper-line hover:text-ink"
           >
-            Sign out
+            {common.signOut}
           </button>
         </form>
       </div>
@@ -144,7 +148,7 @@ export default async function WorkspaceLayout({
             <span className="margin-note text-ink-soft truncate">{workspace.name}</span>
           </span>
           <span className="margin-note flex items-center gap-1.5 text-ink-soft">
-            Sections
+            {shell.nav.sections}
             <span aria-hidden="true" className="transition-transform group-open:rotate-90">
               ›
             </span>
@@ -171,14 +175,14 @@ export default async function WorkspaceLayout({
       <CommandPalette
         ws={workspace.slug}
         commands={[
-          { label: "Go to Triage", href: `/${workspace.slug}/triage` },
-          { label: "Open Health", href: `/${workspace.slug}/health` },
-          { label: "Open Canvas", href: `/${workspace.slug}/canvas` },
-          { label: "Settings · tokens", href: `/${workspace.slug}/settings/tokens` },
-          { label: "Settings · members", href: `/${workspace.slug}/settings/members` },
-          { label: "Settings · share links", href: `/${workspace.slug}/settings/shares` },
+          { label: shell.palette.goToTriage, href: `/${workspace.slug}/triage` },
+          { label: shell.palette.openHealth, href: `/${workspace.slug}/health` },
+          { label: shell.palette.openCanvas, href: `/${workspace.slug}/canvas` },
+          { label: shell.palette.settingsTokens, href: `/${workspace.slug}/settings/tokens` },
+          { label: shell.palette.settingsMembers, href: `/${workspace.slug}/settings/members` },
+          { label: shell.palette.settingsShares, href: `/${workspace.slug}/settings/shares` },
           ...(projects ?? []).map((p) => ({
-            label: `Go to ${p.name}`,
+            label: shell.palette.goToProject(p.name),
             href: `/${workspace.slug}/${p.slug}`,
           })),
         ]}

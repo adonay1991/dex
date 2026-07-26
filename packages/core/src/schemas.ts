@@ -50,6 +50,14 @@ export const decisionCreateInputSchema = z
   });
 export type DecisionCreateInput = z.infer<typeof decisionCreateInputSchema>;
 
+/** Entries whose whole content is their text: without a body there is nothing to read. */
+const ANNOTATION_EVENT_TYPES: readonly string[] = [
+  "clarified",
+  "noted",
+  "implemented",
+  "consequence_observed",
+];
+
 export const eventAppendInputSchema = z
   .object({
     eventType: z.enum(USER_APPENDABLE_EVENT_TYPES),
@@ -61,6 +69,16 @@ export const eventAppendInputSchema = z
     reviewBy: z.iso.date().optional(),
     links: z.array(z.string().min(1)).default([]),
   })
+  /**
+   * An annotation with nothing written in it records nothing — and the log is append-only,
+   * so a stray click leaves a blank entry that nothing can remove. Transitions are exempt:
+   * `decided` says what it has to say by existing. `retracted` and `review_extended` carry
+   * their meaning in another field.
+   */
+  .refine(
+    (e) => !ANNOTATION_EVENT_TYPES.includes(e.eventType) || (e.body?.trim().length ?? 0) > 0,
+    { error: "this kind of entry needs something written in it", path: ["body"] },
+  )
   .refine((e) => e.eventType !== "retracted" || e.retractsEventId !== undefined, {
     error: "a retraction must target a concrete event (retractsEventId)",
     path: ["retractsEventId"],

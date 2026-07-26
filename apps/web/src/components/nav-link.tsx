@@ -1,7 +1,8 @@
 "use client";
 
-import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { Link } from "@/components/link";
+import { stripLocale } from "@/i18n/config";
 
 /**
  * A tab on the archive. The open section is lifted onto paper and marked with an ink
@@ -24,7 +25,9 @@ export function NavLink({
    *  (settings has no index page, so the tab points at the first section). */
   match?: string;
 }) {
-  const pathname = usePathname() ?? "";
+  // `href` and `match` are written without a locale — the one in the URL is added by
+  // `Link` — so the comparison has to happen on the bare path, not on what the browser shows.
+  const pathname = stripLocale(usePathname() ?? "");
   const base = match ?? href;
   const active = pathname === base || pathname.startsWith(`${base}/`);
 

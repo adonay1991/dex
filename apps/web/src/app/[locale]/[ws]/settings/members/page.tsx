@@ -1,5 +1,8 @@
 import { notFound, redirect } from "next/navigation";
 import { SectionLabel } from "@/components/ui";
+import { isLocale } from "@/i18n/config";
+import type { Dictionary } from "@/i18n/dictionaries/en";
+import { getDictionary } from "@/i18n/get-dictionary";
 import { createClient } from "@/lib/supabase/server";
 import { revokeInvitation } from "./actions";
 import { InviteForm } from "./invite-form";
@@ -22,20 +25,31 @@ interface InvitationRow {
 const revokeButtonClass =
   "inline-flex items-center rounded-[3px] border border-paper-line px-2.5 py-1 text-xs font-medium text-ink-soft transition-colors hover:border-ink-challenged hover:text-ink-challenged";
 
-function invitationState(invitation: InvitationRow): {
+function invitationState(
+  invitation: InvitationRow,
+  copy: Dictionary["settings"]["members"],
+): {
   mark: string;
   label: string;
   ink: string;
 } {
-  if (invitation.accepted_at) return { mark: "●", label: "Accepted", ink: "text-ink-decided" };
-  if (Date.parse(invitation.expires_at) <= Date.now()) {
-    return { mark: "◌", label: "Expired", ink: "text-ink-closed" };
+  if (invitation.accepted_at) {
+    return { mark: "●", label: copy.stateAccepted, ink: "text-ink-decided" };
   }
-  return { mark: "○", label: "Pending", ink: "text-ink-draft" };
+  if (Date.parse(invitation.expires_at) <= Date.now()) {
+    return { mark: "◌", label: copy.stateExpired, ink: "text-ink-closed" };
+  }
+  return { mark: "○", label: copy.statePending, ink: "text-ink-draft" };
 }
 
-export default async function MembersPage({ params }: { params: Promise<{ ws: string }> }) {
-  const { ws } = await params;
+export default async function MembersPage({
+  params,
+}: {
+  params: Promise<{ locale: string; ws: string }>;
+}) {
+  const { locale, ws } = await params;
+  if (!isLocale(locale)) notFound();
+  const copy = (await getDictionary(locale)).settings.members;
   const supabase = await createClient();
 
   const {
@@ -94,19 +108,23 @@ export default async function MembersPage({ params }: { params: Promise<{ ws: st
   return (
     <div className="space-y-10">
       <section>
-        <SectionLabel>Members of {workspace.name}</SectionLabel>
+        <SectionLabel>{copy.heading(workspace.name)}</SectionLabel>
         {members.length === 0 ? (
-          <p className="font-display text-ink-soft">
-            Only members and above can see the team roster.
-          </p>
+          <p className="font-display text-ink-soft">{copy.restricted}</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[26rem] text-left text-sm">
               <thead>
                 <tr className="border-b border-paper-line">
-                  <th className="margin-note text-ink-soft py-2 pr-3 font-normal">Name</th>
-                  <th className="margin-note text-ink-soft py-2 pr-3 font-normal">Role</th>
-                  <th className="margin-note text-ink-soft py-2 pr-3 font-normal">Since</th>
+                  <th className="margin-note text-ink-soft py-2 pr-3 font-normal">
+                    {copy.columnName}
+                  </th>
+                  <th className="margin-note text-ink-soft py-2 pr-3 font-normal">
+                    {copy.columnRole}
+                  </th>
+                  <th className="margin-note text-ink-soft py-2 pr-3 font-normal">
+                    {copy.columnSince}
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -115,7 +133,7 @@ export default async function MembersPage({ params }: { params: Promise<{ ws: st
                     <td className="py-2.5 pr-3">
                       {nameById.get(member.user_id) ?? "—"}
                       {member.user_id === user.id ? (
-                        <span className="margin-note text-ink-soft ml-2">you</span>
+                        <span className="margin-note text-ink-soft ml-2">{copy.you}</span>
                       ) : null}
                     </td>
                     <td className="py-2.5 pr-3 text-ink-soft">{member.role}</td>
@@ -133,32 +151,38 @@ export default async function MembersPage({ params }: { params: Promise<{ ws: st
       {isAdmin ? (
         <>
           <section>
-            <SectionLabel>Invite someone</SectionLabel>
-            <p className="mb-4 max-w-xl text-sm text-ink-soft">
-              The link is shown once — dex stores its hash, not the link itself.
-            </p>
+            <SectionLabel>{copy.inviteHeading}</SectionLabel>
+            <p className="mb-4 max-w-xl text-sm text-ink-soft">{copy.inviteIntro}</p>
             <InviteForm workspaceSlug={workspace.slug} />
           </section>
 
           <section>
-            <SectionLabel>Invitations</SectionLabel>
+            <SectionLabel>{copy.invitationsHeading}</SectionLabel>
             {invitations.length === 0 ? (
-              <p className="font-display text-ink-soft">No invitations sent yet.</p>
+              <p className="font-display text-ink-soft">{copy.invitationsEmpty}</p>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[32rem] text-left text-sm">
                   <thead>
                     <tr className="border-b border-paper-line">
-                      <th className="margin-note text-ink-soft py-2 pr-3 font-normal">Email</th>
-                      <th className="margin-note text-ink-soft py-2 pr-3 font-normal">Role</th>
-                      <th className="margin-note text-ink-soft py-2 pr-3 font-normal">Expires</th>
-                      <th className="margin-note text-ink-soft py-2 pr-3 font-normal">State</th>
+                      <th className="margin-note text-ink-soft py-2 pr-3 font-normal">
+                        {copy.columnEmail}
+                      </th>
+                      <th className="margin-note text-ink-soft py-2 pr-3 font-normal">
+                        {copy.columnRole}
+                      </th>
+                      <th className="margin-note text-ink-soft py-2 pr-3 font-normal">
+                        {copy.columnExpires}
+                      </th>
+                      <th className="margin-note text-ink-soft py-2 pr-3 font-normal">
+                        {copy.columnState}
+                      </th>
                       <th className="py-2" />
                     </tr>
                   </thead>
                   <tbody>
                     {invitations.map((invitation) => {
-                      const state = invitationState(invitation);
+                      const state = invitationState(invitation, copy);
                       return (
                         <tr key={invitation.id} className="border-b border-paper-line">
                           <td className="py-2.5 pr-3">{invitation.email}</td>
@@ -175,7 +199,7 @@ export default async function MembersPage({ params }: { params: Promise<{ ws: st
                                 <input type="hidden" name="invitationId" value={invitation.id} />
                                 <input type="hidden" name="workspaceSlug" value={workspace.slug} />
                                 <button type="submit" className={revokeButtonClass}>
-                                  Revoke
+                                  {copy.revoke}
                                 </button>
                               </form>
                             )}

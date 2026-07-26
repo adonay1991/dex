@@ -1,8 +1,14 @@
 import { notFound, redirect } from "next/navigation";
 import { SectionLabel } from "@/components/ui";
+import { isLocale } from "@/i18n/config";
+import type { Dictionary } from "@/i18n/dictionaries/en";
+import { getDictionary } from "@/i18n/get-dictionary";
 import { createClient } from "@/lib/supabase/server";
 import { revokeToken } from "./actions";
 import { TokenForm } from "./token-form";
+
+/** The CLI reads the token from this variable; the name is an identifier, never translated. */
+const TOKEN_ENV_VAR = "DEX_TOKEN";
 
 interface TokenRow {
   id: string;
@@ -24,16 +30,28 @@ function formatDate(value: string | null): string {
 }
 
 // State is mark + word + ink, never ink alone: these rows get read on a projector.
-function tokenState(token: TokenRow): { mark: string; label: string; ink: string } {
-  if (token.revoked_at) return { mark: "◌", label: "Revoked", ink: "text-ink-closed" };
+function tokenState(
+  token: TokenRow,
+  copy: Dictionary["settings"]["tokens"],
+): { mark: string; label: string; ink: string } {
+  if (token.revoked_at) return { mark: "◌", label: copy.stateRevoked, ink: "text-ink-closed" };
   if (Date.parse(token.expires_at) <= Date.now()) {
-    return { mark: "⚠", label: "Expired", ink: "text-ink-challenged" };
+    return { mark: "⚠", label: copy.stateExpired, ink: "text-ink-challenged" };
   }
-  return { mark: "●", label: "Active", ink: "text-ink-decided" };
+  return { mark: "●", label: copy.stateActive, ink: "text-ink-decided" };
 }
 
-export default async function TokensPage({ params }: { params: Promise<{ ws: string }> }) {
-  const { ws } = await params;
+export default async function TokensPage({
+  params,
+}: {
+  params: Promise<{ locale: string; ws: string }>;
+}) {
+  const { locale, ws } = await params;
+  if (!isLocale(locale)) notFound();
+  const copy = (await getDictionary(locale)).settings.tokens;
+  // The sentence is kept whole in the dictionary and split around the variable name here,
+  // so the identifier can still be set in mono without translating a fragment.
+  const [hintBefore, hintAfter] = copy.cliHint(TOKEN_ENV_VAR).split(TOKEN_ENV_VAR);
   const supabase = await createClient();
 
   const {
@@ -59,37 +77,48 @@ export default async function TokensPage({ params }: { params: Promise<{ ws: str
   return (
     <div className="space-y-10">
       <section>
-        <SectionLabel>New token</SectionLabel>
+        <SectionLabel>{copy.newHeading}</SectionLabel>
         <p className="mb-4 max-w-xl text-sm text-ink-soft">
-          The CLI reads it as <code className="font-mono text-[0.8125rem]">DEX_TOKEN</code>. Agent
-          tokens are capture-only and cannot leave this workspace.
+          {hintBefore}
+          <code className="font-mono text-[0.8125rem]">{TOKEN_ENV_VAR}</code>
+          {hintAfter}
         </p>
         <TokenForm workspaceSlug={workspace.slug} />
       </section>
 
       <section>
-        <SectionLabel>Your tokens</SectionLabel>
+        <SectionLabel>{copy.listHeading}</SectionLabel>
         {tokens.length === 0 ? (
-          <p className="font-display text-ink-soft">No tokens issued yet.</p>
+          <p className="font-display text-ink-soft">{copy.empty}</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[38rem] text-left text-sm">
               <thead>
                 <tr className="border-b border-paper-line">
-                  <th className="margin-note text-ink-soft py-2 pr-3 font-normal">Name</th>
-                  <th className="margin-note text-ink-soft py-2 pr-3 font-normal">Prefix</th>
-                  <th className="margin-note text-ink-soft py-2 pr-3 font-normal">Scopes</th>
-                  <th className="margin-note text-ink-soft py-2 pr-3 font-normal">Expires</th>
-                  <th className="margin-note text-ink-soft py-2 pr-3 font-normal whitespace-nowrap">
-                    Last used
+                  <th className="margin-note text-ink-soft py-2 pr-3 font-normal">
+                    {copy.columnName}
                   </th>
-                  <th className="margin-note text-ink-soft py-2 pr-3 font-normal">State</th>
+                  <th className="margin-note text-ink-soft py-2 pr-3 font-normal">
+                    {copy.columnPrefix}
+                  </th>
+                  <th className="margin-note text-ink-soft py-2 pr-3 font-normal">
+                    {copy.columnScopes}
+                  </th>
+                  <th className="margin-note text-ink-soft py-2 pr-3 font-normal">
+                    {copy.columnExpires}
+                  </th>
+                  <th className="margin-note text-ink-soft py-2 pr-3 font-normal whitespace-nowrap">
+                    {copy.columnLastUsed}
+                  </th>
+                  <th className="margin-note text-ink-soft py-2 pr-3 font-normal">
+                    {copy.columnState}
+                  </th>
                   <th className="py-2" />
                 </tr>
               </thead>
               <tbody>
                 {tokens.map((token) => {
-                  const state = tokenState(token);
+                  const state = tokenState(token, copy);
                   return (
                     <tr key={token.id} className="border-b border-paper-line">
                       <td className="py-2.5 pr-3 whitespace-nowrap">{token.name}</td>
@@ -114,7 +143,7 @@ export default async function TokensPage({ params }: { params: Promise<{ ws: str
                             <input type="hidden" name="tokenId" value={token.id} />
                             <input type="hidden" name="workspaceSlug" value={workspace.slug} />
                             <button type="submit" className={revokeButtonClass}>
-                              Revoke
+                              {copy.revoke}
                             </button>
                           </form>
                         )}

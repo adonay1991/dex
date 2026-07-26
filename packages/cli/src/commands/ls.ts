@@ -4,6 +4,7 @@ import type { Ctx } from "../ctx";
 import { EXIT, usageError } from "../errors";
 import { COMMON_FLAGS, CONTEXT_FLAGS, parseCommandArgs } from "../flags";
 import { emitHelp } from "../help";
+import type { Messages } from "../i18n";
 import { emitJsonOk, formatTable, paintStatus, relativeAge } from "../output";
 
 export const LS_FLAGS = {
@@ -15,11 +16,11 @@ export const LS_FLAGS = {
   query: { type: "string", alias: "q" },
 } as const satisfies FlagDefs;
 
-function parseLimit(raw: string | undefined): number | undefined {
+function parseLimit(t: Messages, raw: string | undefined): number | undefined {
   if (raw === undefined) return undefined;
   const value = Number.parseInt(raw, 10);
   if (!Number.isInteger(value) || value <= 0) {
-    throw usageError(`--limit expects a positive integer, got "${raw}"`);
+    throw usageError(t.ls.limitNotPositive(raw));
   }
   return value;
 }
@@ -28,9 +29,7 @@ export async function runLs(ctx: Ctx): Promise<number> {
   const { positionals, values } = parseCommandArgs(ctx, LS_FLAGS);
   if (flagBool(values, "help")) return emitHelp(ctx, "ls");
   if (positionals.length > 0) {
-    throw usageError(
-      `\`dex ls\` takes no arguments (did you mean \`dex search "${positionals[0]}"\`?)`,
-    );
+    throw usageError(ctx.t.ls.takesNoArguments(positionals[0] as string));
   }
 
   const { client, config } = await openSession(ctx);
@@ -45,7 +44,7 @@ export async function runLs(ctx: Ctx): Promise<number> {
     status: flagString(values, "status"),
     type: flagString(values, "type"),
     q: flagString(values, "query"),
-    limit: parseLimit(flagString(values, "limit")),
+    limit: parseLimit(ctx.t, flagString(values, "limit")),
   });
 
   if (ctx.json) {
@@ -54,24 +53,26 @@ export async function runLs(ctx: Ctx): Promise<number> {
   }
 
   if (decisions.length === 0) {
-    ctx.out("No decisions yet.");
+    ctx.out(ctx.t.ls.empty);
     return EXIT.OK;
   }
 
+  // The cells stay as they are — status and type are enum values, not words — but the
+  // headers above them are read, so they are translated.
   const rows = decisions.map((decision) => [
     decision.ref,
     decision.status,
     decision.decisionType ?? "",
     decision.title,
-    relativeAge(decision.updatedAt),
+    relativeAge(decision.updatedAt, Date.now(), ctx.t),
   ]);
   const lines = formatTable(
     [
-      { header: "REF" },
-      { header: "STATUS" },
-      { header: "TYPE" },
-      { header: "TITLE", max: 72 },
-      { header: "AGE" },
+      { header: ctx.t.table.ref },
+      { header: ctx.t.table.status },
+      { header: ctx.t.table.type },
+      { header: ctx.t.table.title, max: 72 },
+      { header: ctx.t.table.age },
     ],
     rows,
     (cell, column) => (column === 1 ? paintStatus(ctx.color, cell) : cell),

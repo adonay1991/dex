@@ -2,11 +2,14 @@
 
 import { useActionState, useState } from "react";
 import { buttonClass, fieldClass, fieldLabelClass, primaryButtonClass } from "@/components/ui";
+import { useDict } from "@/i18n/provider";
 import { type InviteState, inviteMember } from "./actions";
 
 const initial: InviteState = {};
 
 export function InviteForm({ workspaceSlug }: { workspaceSlug: string }) {
+  const dict = useDict();
+  const copy = dict.settings.members;
   const [state, action, pending] = useActionState(inviteMember, initial);
   const [copied, setCopied] = useState(false);
 
@@ -15,11 +18,12 @@ export function InviteForm({ workspaceSlug }: { workspaceSlug: string }) {
       <form action={action} className="flex flex-wrap items-end gap-3">
         <input type="hidden" name="workspaceSlug" value={workspaceSlug} />
         <label className="min-w-56 flex-1">
-          <span className={fieldLabelClass}>Email</span>
+          <span className={fieldLabelClass}>{copy.email}</span>
           <input name="email" type="email" required className={fieldClass} />
         </label>
         <label>
-          <span className={fieldLabelClass}>Role</span>
+          <span className={fieldLabelClass}>{copy.role}</span>
+          {/* Roles are contract values (DESIGN §3), the same word in every language. */}
           <select name="role" defaultValue="member" className={fieldClass}>
             <option value="member">member</option>
             <option value="viewer">viewer</option>
@@ -27,7 +31,7 @@ export function InviteForm({ workspaceSlug }: { workspaceSlug: string }) {
           </select>
         </label>
         <button type="submit" disabled={pending} className={primaryButtonClass}>
-          {pending ? "Creating…" : "Create invite link"}
+          {pending ? copy.submitting : copy.submit}
         </button>
       </form>
 
@@ -36,7 +40,7 @@ export function InviteForm({ workspaceSlug }: { workspaceSlug: string }) {
       {state.inviteUrl ? (
         <div className="border-l-2 border-stamp bg-paper-edge p-4">
           <p className="font-display text-base leading-snug">
-            Send this link to {state.email} — it is shown once and expires in seven days.
+            {copy.createdHeading(state.email ?? "")}
           </p>
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <code className="min-w-0 flex-1 overflow-x-auto rounded-[3px] border border-paper-line bg-paper px-3 py-2 font-mono text-xs">
@@ -54,7 +58,7 @@ export function InviteForm({ workspaceSlug }: { workspaceSlug: string }) {
               }}
               className={buttonClass}
             >
-              {copied ? "Copied" : "Copy"}
+              {copied ? dict.common.copied : dict.common.copy}
             </button>
           </div>
         </div>

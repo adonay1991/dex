@@ -1,5 +1,6 @@
 import { formatDecisionRef, isReviewOverdue, latestRevalidation } from "@dex/core";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import type { output as enOutput } from "@/i18n/dictionaries/en/output";
 import { type RetractableEvent, retractedEventIds } from "@/lib/decisions";
 import { EVENT_WITH_DECISION, RELATION_WITH_BOTH_SIDES } from "@/lib/embeds";
 
@@ -250,30 +251,43 @@ export async function buildHealthReport(
   };
 }
 
-/** Markdown summary, pasteable into the chat where the conversation is happening. */
-export function healthToMarkdown(report: HealthReport, appUrl: string, wsSlug: string): string {
+export type HealthSummaryStrings = typeof enOutput.healthSummary;
+
+/**
+ * Markdown summary, pasteable into the chat where the conversation is happening.
+ *
+ * `t` is the `output.healthSummary` namespace of the language the page was read in. It is
+ * required on purpose: this text leaves the product through the clipboard, and a default
+ * here would be a silent fallback to English that nothing on screen would reveal.
+ */
+export function healthToMarkdown(
+  report: HealthReport,
+  appUrl: string,
+  wsSlug: string,
+  t: HealthSummaryStrings,
+): string {
   const ref = (r: HealthRow) =>
     `[${formatDecisionRef(r.number)} ${r.title}](${appUrl}/${wsSlug}/d/${formatDecisionRef(r.number)})`;
-  const lines: string[] = ["## Decision health", ""];
+  const lines: string[] = [`## ${t.title}`, ""];
   const section = (title: string, rows: HealthRow[], suffix?: (r: HealthRow) => string) => {
     if (!rows.length) return;
     lines.push(`**${title}**`);
     for (const r of rows) lines.push(`- ${ref(r)}${suffix ? ` — ${suffix(r)}` : ""}`);
     lines.push("");
   };
-  section("⌛ Workarounds past review date", report.overdue, (r) => `due ${r.reviewBy}`);
-  section("⚠ Challenged, awaiting resolution", report.challenged, (r) =>
-    r.ageDays !== undefined ? `open for ${r.ageDays}d` : "",
+  section(t.overdue, report.overdue, (r) => t.overdueDue(r.reviewBy ?? ""));
+  section(t.challenged, report.challenged, (r) =>
+    r.ageDays !== undefined ? t.challengedAge(r.ageDays) : "",
   );
-  section("▣ Consequences observed (90d)", report.consequences, (r) => r.detail ?? "");
-  section("∅ Decided without evidence", report.noEvidence);
-  section("◷ Stale agreements (6m+)", report.staleAgreements);
+  section(t.consequences, report.consequences, (r) => r.detail ?? "");
+  section(t.noEvidence, report.noEvidence);
+  section(t.staleAgreements, report.staleAgreements);
   if (report.conflicts.length) {
-    lines.push("**⇄ Unresolved conflicts**");
+    lines.push(`**${t.conflicts}**`);
     for (const c of report.conflicts)
       lines.push(`- ${ref(c.a)} ⇄ ${ref(c.b)}${c.note ? ` — ${c.note}` : ""}`);
     lines.push("");
   }
-  if (lines.length === 2) lines.push("_All clear._");
+  if (lines.length === 2) lines.push(`_${t.allClear}_`);
   return lines.join("\n");
 }

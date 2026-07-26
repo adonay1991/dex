@@ -20,6 +20,8 @@ import { RecordNode } from "@/components/canvas/record-node";
 import { RecordPanel } from "@/components/canvas/record-panel";
 import { RelationEdge } from "@/components/canvas/relation-edge";
 import type { RecordSummary } from "@/components/canvas/types";
+import { useI18n } from "@/i18n/provider";
+import { relationLabel } from "@/lib/format";
 import type { CanvasEdge, CanvasNode } from "@/lib/graph";
 
 // The archivist's table. Positions arrive already computed from the server (lib/graph.ts),
@@ -62,6 +64,7 @@ export function RelationsCanvas({
   records: Record<string, RecordSummary>;
 }) {
   const router = useRouter();
+  const fmt = useI18n();
   const [selectedId, setSelectedId] = useState<string | null>(
     () => nodes.find((node) => node.data.focused)?.id ?? null,
   );
@@ -80,13 +83,13 @@ export function RelationsCanvas({
           animated: false,
           // Overrides React Flow's default ("Edge from <uuid> to <uuid>") with the sentence
           // the annotation already reads: "DEC-3 supersedes DEC-1".
-          ariaLabel: `${formatDecisionRef(edge.data.fromNumber)} ${edge.data.label} ${formatDecisionRef(edge.data.toNumber)}`,
+          ariaLabel: `${formatDecisionRef(edge.data.fromNumber)} ${relationLabel(edge.data.relationType, "outgoing", fmt)} ${formatDecisionRef(edge.data.toNumber)}`,
           markerEnd: hand.arrow
             ? { type: MarkerType.ArrowClosed, width: 16, height: 16, color: hand.stroke }
             : undefined,
         };
       }),
-    [edges],
+    [edges, fmt],
   );
 
   const [flowNodes, setNodes, onNodesChange] = useNodesState(initialNodes);
@@ -176,7 +179,7 @@ export function RelationsCanvas({
             position="bottom-right"
             pannable
             zoomable
-            ariaLabel="Canvas overview"
+            ariaLabel={fmt.dict.canvas.overview}
             // Lifted clear of the floating quick-add button, which lives in the same
             // corner of the viewport.
             style={{ width: 132, height: 88, bottom: 64 }}

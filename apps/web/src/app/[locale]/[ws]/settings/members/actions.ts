@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { getRequestDictionary } from "@/i18n/server";
 import { generateInvitationToken } from "@/lib/api/token-crypto";
 import { appUrl } from "@/lib/app-url";
 import { createClient } from "@/lib/supabase/server";
@@ -10,11 +11,14 @@ import { createClient } from "@/lib/supabase/server";
 // invitations" policy is the authorization check. Only the acceptance step needs the
 // admin client, because the invitee is not a member yet (see /invite/[token]).
 
-const inviteSchema = z.object({
-  email: z.email({ error: "a valid email is required" }),
-  role: z.enum(["admin", "member", "viewer"]),
-  workspaceSlug: z.string().min(1),
-});
+/** Built per request: the validation messages are read by a person, so they are translated. */
+function inviteSchema(copy: { emailRequired: string }) {
+  return z.object({
+    email: z.email({ error: copy.emailRequired }),
+    role: z.enum(["admin", "member", "viewer"]),
+    workspaceSlug: z.string().min(1),
+  });
+}
 
 export interface InviteState {
   error?: string;
@@ -24,26 +28,27 @@ export interface InviteState {
 }
 
 export async function inviteMember(_prev: InviteState, formData: FormData): Promise<InviteState> {
-  const parsed = inviteSchema.safeParse({
+  const { errors } = (await getRequestDictionary()).settings.members;
+  const parsed = inviteSchema(errors).safeParse({
     email: formData.get("email"),
     role: formData.get("role"),
     workspaceSlug: formData.get("workspaceSlug"),
   });
-  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "invalid input" };
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? errors.invalidInput };
   const { email, role, workspaceSlug } = parsed.data;
 
   const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  if (!user) return { error: "not signed in" };
+  if (!user) return { error: errors.notSignedIn };
 
   const { data: workspace } = await supabase
     .from("workspace")
     .select("id")
     .eq("slug", workspaceSlug)
     .maybeSingle();
-  if (!workspace) return { error: "workspace not found" };
+  if (!workspace) return { error: errors.workspaceNotFound };
 
   const invitation = generateInvitationToken();
   const { error } = await supabase.from("workspace_invitation").insert({
@@ -55,9 +60,7 @@ export async function inviteMember(_prev: InviteState, formData: FormData): Prom
     expires_at: invitation.expiresAt,
   });
   if (error) {
-    if (error.code === "23505") {
-      return { error: "an invitation for that email is already pending — revoke it first" };
-    }
+    if (error.code === "23505") return { error: errors.alreadyPending };
     return { error: error.message };
   }
 
@@ -69,10 +72,13 @@ export async function inviteMember(_prev: InviteState, formData: FormData): Prom
 }
 
 export async function revokeInvitation(formData: FormData): Promise<void> {
+  // This one throws instead of returning state, so its message is read on the error page —
+  // which makes it as much reader-facing copy as anything on the form.
+  const { errors } = (await getRequestDictionary()).settings.members;
   const id = formData.get("invitationId");
   const workspaceSlug = formData.get("workspaceSlug");
   if (typeof id !== "string" || typeof workspaceSlug !== "string") {
-    throw new Error("could not revoke the invitation: malformed request");
+    throw new Error(errors.revokeMalformed);
   }
 
   const supabase = await createClient();
@@ -84,7 +90,7 @@ export async function revokeInvitation(formData: FormData): Promise<void> {
     .delete()
     .eq("id", id)
     .select("id");
-  if (error) throw new Error(`could not revoke the invitation: ${error.message}`);
+  if (error) throw new Error(errors.revokeFailed(error.message));
   if (!data?.length) {
     // A delete that matched nothing is either the goal already met (someone else revoked
     // it, or this tab is stale) or a refusal that leaves the link alive. The reader's role
@@ -103,7 +109,7 @@ export async function revokeInvitation(formData: FormData): Promise<void> {
       : { data: null };
     const role = (membership as { role: string } | null)?.role;
     if (role !== "admin" && role !== "owner") {
-      throw new Error("could not revoke the invitation: you are not an admin of this workspace");
+      throw new Error(errors.revokeNotAdmin);
     }
   }
 

@@ -5,7 +5,10 @@ import { CopyLink } from "@/components/copy-link";
 import { Link } from "@/components/link";
 import { QuickAddTrigger } from "@/components/quick-add-trigger";
 import { buttonClass, Docket, primaryButtonClass, Rule, SectionLabel } from "@/components/ui";
+import { isLocale } from "@/i18n/config";
+import { getDictionary } from "@/i18n/get-dictionary";
 import { appUrl } from "@/lib/app-url";
+import { type Fmt, relationLabel } from "@/lib/format";
 import { buildHealthReport, type HealthRow, healthToMarkdown } from "@/lib/health";
 import { createClient } from "@/lib/supabase/server";
 
@@ -83,8 +86,15 @@ function LedgerRow({
   );
 }
 
-export default async function HealthPage({ params }: { params: Promise<{ ws: string }> }) {
-  const { ws } = await params;
+export default async function HealthPage({
+  params,
+}: {
+  params: Promise<{ locale: string; ws: string }>;
+}) {
+  const { locale, ws } = await params;
+  if (!isLocale(locale)) notFound();
+  const fmt: Fmt = { locale, dict: await getDictionary(locale) };
+  const dict = fmt.dict.health;
   const supabase = await createClient();
 
   const { data: workspace } = await supabase
@@ -95,7 +105,14 @@ export default async function HealthPage({ params }: { params: Promise<{ ws: str
   if (!workspace) notFound();
 
   const report = await buildHealthReport(supabase, workspace.id);
-  const markdown = healthToMarkdown(report, appUrl(), workspace.slug);
+  // The summary leaves the product through the clipboard, so it is written in the language
+  // the page is being read in, not in a server-side default.
+  const markdown = healthToMarkdown(
+    report,
+    appUrl(),
+    workspace.slug,
+    fmt.dict.output.healthSummary,
+  );
   const asOf = new Date().toISOString().slice(0, 10);
 
   const sections: Array<{
@@ -108,30 +125,30 @@ export default async function HealthPage({ params }: { params: Promise<{ ws: str
   }> = [
     {
       id: "overdue",
-      title: "Workarounds past their review date",
+      title: dict.sections.overdue,
       rows: report.overdue,
-      note: (r) => (r.reviewBy ? `due ${r.reviewBy}` : undefined),
+      note: (r) => (r.reviewBy ? dict.notes.due(r.reviewBy) : undefined),
       actions: true,
     },
     {
       id: "challenged",
-      title: "Challenged, awaiting resolution",
+      title: dict.sections.challenged,
       rows: report.challenged,
-      note: (r) => (r.ageDays === undefined ? undefined : `open ${r.ageDays}d`),
+      note: (r) => (r.ageDays === undefined ? undefined : dict.notes.open(r.ageDays)),
     },
     {
       id: "consequences",
-      title: "Consequences observed, last 90 days",
+      title: dict.sections.consequences,
       rows: report.consequences,
-      note: (r) => (r.ageDays === undefined ? undefined : `${r.ageDays}d ago`),
+      note: (r) => (r.ageDays === undefined ? undefined : dict.notes.ago(r.ageDays)),
       detail: (r) => r.detail,
     },
-    { id: "no-evidence", title: "Decided, with no evidence on file", rows: report.noEvidence },
+    { id: "no-evidence", title: dict.sections.noEvidence, rows: report.noEvidence },
     {
       id: "stale",
-      title: "Agreements not revalidated in six months",
+      title: dict.sections.stale,
       rows: report.staleAgreements,
-      note: (r) => (r.ageDays === undefined ? "never" : `${r.ageDays}d ago`),
+      note: (r) => (r.ageDays === undefined ? dict.notes.never : dict.notes.ago(r.ageDays)),
     },
   ];
 
@@ -147,16 +164,14 @@ export default async function HealthPage({ params }: { params: Promise<{ ws: str
     <div className="mx-auto max-w-4xl px-5 py-8 pb-28 sm:px-8">
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <p className="margin-note text-ink-soft">Report · as of {asOf}</p>
+          <p className="margin-note text-ink-soft">{dict.eyebrow(asOf)}</p>
           <h1 className="mt-1 font-display text-3xl leading-tight tracking-tight">
-            Health of the {workspace.name} archive
+            {dict.title(workspace.name)}
           </h1>
-          <p className="mt-1.5 max-w-lg text-sm text-ink-soft">
-            What is at risk, what expired, and where the receipts are.
-          </p>
+          <p className="mt-1.5 max-w-lg text-sm text-ink-soft">{dict.intro}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <CopyLink url={markdown} label="Copy as summary" className={primaryButtonClass} />
+          <CopyLink url={markdown} label={dict.copySummary} className={primaryButtonClass} />
           {/* Health's own door to capture, so the floating button — which sat on top of a
               consequence on a phone — is not needed on this page at any width. */}
           <QuickAddTrigger className={buttonClass} />
@@ -166,37 +181,37 @@ export default async function HealthPage({ params }: { params: Promise<{ ws: str
       <Rule className="mt-6" />
       <dl className="flex flex-wrap gap-x-8 gap-y-4 py-4">
         <Figure
-          label="Review overdue"
+          label={dict.figures.overdue}
           value={report.overdue.length}
           href="#overdue"
           ink="text-ink-challenged"
         />
         <Figure
-          label="Challenged"
+          label={dict.figures.challenged}
           value={report.challenged.length}
           href="#challenged"
           ink="text-ink-challenged"
         />
         <Figure
-          label="Consequences 90d"
+          label={dict.figures.consequences}
           value={report.consequences.length}
           href="#consequences"
           ink="text-ink-decided"
         />
         <Figure
-          label="No evidence"
+          label={dict.figures.noEvidence}
           value={report.noEvidence.length}
           href="#no-evidence"
           ink="text-ink-soft"
         />
         <Figure
-          label="Stale agreements"
+          label={dict.figures.stale}
           value={report.staleAgreements.length}
           href="#stale"
           ink="text-ink-soft"
         />
         <Figure
-          label="Conflicts"
+          label={dict.figures.conflicts}
           value={report.conflicts.length}
           href="#conflicts"
           ink="text-ink-challenged"
@@ -205,9 +220,7 @@ export default async function HealthPage({ params }: { params: Promise<{ ws: str
       <Rule />
 
       {total === 0 ? (
-        <p className="mt-8 font-display text-lg text-ink-soft">
-          All clear — nothing overdue, nothing challenged, nothing decided without receipts.
-        </p>
+        <p className="mt-8 font-display text-lg text-ink-soft">{dict.allClear}</p>
       ) : (
         <div className="mt-8 space-y-10">
           {sections.map((section) =>
@@ -231,7 +244,7 @@ export default async function HealthPage({ params }: { params: Promise<{ ws: str
                             <input type="hidden" name="decisionId" value={row.id} />
                             <input type="hidden" name="ws" value={workspace.slug} />
                             <button type="submit" className={buttonClass}>
-                              Revalidate
+                              {dict.actions.revalidate}
                             </button>
                           </form>
                           <form action={extendReview}>
@@ -239,7 +252,7 @@ export default async function HealthPage({ params }: { params: Promise<{ ws: str
                             <input type="hidden" name="ws" value={workspace.slug} />
                             <input type="hidden" name="days" value="30" />
                             <button type="submit" className={buttonClass}>
-                              Extend 30d
+                              {dict.actions.extend}
                             </button>
                           </form>
                         </div>
@@ -253,7 +266,9 @@ export default async function HealthPage({ params }: { params: Promise<{ ws: str
 
           {report.conflicts.length ? (
             <section id="conflicts" className="scroll-mt-6">
-              <SectionLabel>Unresolved conflicts · {report.conflicts.length}</SectionLabel>
+              <SectionLabel>
+                {dict.sections.conflicts} · {report.conflicts.length}
+              </SectionLabel>
               <ul>
                 {report.conflicts.map((c) => (
                   <li key={`${c.a.id}-${c.b.id}`} className="ledger-row">
@@ -276,7 +291,11 @@ export default async function HealthPage({ params }: { params: Promise<{ ws: str
                     <div className="min-w-0">
                       <p className="font-display text-[1.0625rem] leading-snug">
                         {c.a.title}
-                        <span className="text-ink-soft"> conflicts with </span>
+                        {/* The same word the canvas draws on that edge, from one source. */}
+                        <span className="text-ink-soft">
+                          {" "}
+                          {relationLabel("conflicts_with", "outgoing", fmt)}{" "}
+                        </span>
                         {c.b.title}
                       </p>
                       {c.note ? <p className="mt-1 text-sm text-ink-soft">{c.note}</p> : null}

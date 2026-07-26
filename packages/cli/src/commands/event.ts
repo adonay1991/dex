@@ -13,6 +13,7 @@ import {
   requireIsoDate,
 } from "../flags";
 import { emitHelp } from "../help";
+import type { Messages } from "../i18n";
 import { emitJsonOk } from "../output";
 
 export const EVENT_FLAGS = {
@@ -25,14 +26,12 @@ export const EVENT_FLAGS = {
   "idempotency-key": { type: "string" },
 } as const satisfies FlagDefs;
 
-function requireEventType(value: string): DecisionEventType {
+function requireEventType(t: Messages, value: string): DecisionEventType {
   const candidate = value.trim().toLowerCase();
   if ((USER_APPENDABLE_EVENT_TYPES as readonly string[]).includes(candidate)) {
     return candidate as DecisionEventType;
   }
-  throw usageError(
-    `unknown event type "${value}" — expected one of: ${USER_APPENDABLE_EVENT_TYPES.join(", ")}`,
-  );
+  throw usageError(t.event.unknownType(value));
 }
 
 async function appendEventCommand(
@@ -46,21 +45,19 @@ async function appendEventCommand(
   const target = positionals[0];
   if (!target) {
     throw usageError(
-      fixedType
-        ? `missing decision ref — dex ${helpTopic} DEC-42 "<body>"`
-        : 'missing decision ref — dex event DEC-42 <type> "<body>"',
+      fixedType ? ctx.t.event.missingRefForShortcut(helpTopic) : ctx.t.event.missingRef,
     );
   }
 
-  const eventType = fixedType ?? requireEventType(positionals[1] ?? "");
+  const eventType = fixedType ?? requireEventType(ctx.t, positionals[1] ?? "");
   const bodyParts = fixedType ? positionals.slice(1) : positionals.slice(2);
   const body = bodyParts.join(" ").trim();
 
   if (eventType === "retracted" && !flagString(values, "retracts")) {
-    throw usageError("`retracted` needs --retracts <eventId> (a retraction targets one event)");
+    throw usageError(ctx.t.event.retractedNeedsTarget);
   }
   if (eventType === "review_extended" && !flagString(values, "review-by")) {
-    throw usageError("`review_extended` needs --review-by YYYY-MM-DD");
+    throw usageError(ctx.t.event.reviewExtendedNeedsDate);
   }
 
   const { client, config } = await openSession(ctx);
@@ -74,14 +71,14 @@ async function appendEventCommand(
           project: flagString(values, "project"),
         })
       ).workspace;
-  const decision = await resolveDecision(client, target, workspace);
+  const decision = await resolveDecision(ctx.t, client, target, workspace);
 
   const input: AppendEventInput = { eventType };
   if (body !== "") input.body = body;
   const dateFlag = flagString(values, "date");
-  if (dateFlag) input.occurredAt = dateToOccurredAt(requireIsoDate(dateFlag, "--date"));
+  if (dateFlag) input.occurredAt = dateToOccurredAt(requireIsoDate(ctx.t, dateFlag, "--date"));
   const reviewBy = flagString(values, "review-by");
-  if (reviewBy) input.reviewBy = requireIsoDate(reviewBy, "--review-by");
+  if (reviewBy) input.reviewBy = requireIsoDate(ctx.t, reviewBy, "--review-by");
   const retracts = flagString(values, "retracts");
   if (retracts) input.retractsEventId = retracts;
   const links = flagList(values, "link");
@@ -95,7 +92,7 @@ async function appendEventCommand(
     emitJsonOk(ctx, { ref: decision.ref, decisionId: decision.id, event });
     return EXIT.OK;
   }
-  ctx.out(`Appended ${event.eventType} to ${decision.ref} (seq ${event.seq})`);
+  ctx.out(ctx.t.event.appended(event.eventType, decision.ref, event.seq));
   return EXIT.OK;
 }
 

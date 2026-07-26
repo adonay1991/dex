@@ -1,6 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { getRequestDictionary } from "@/i18n/server";
 import { sha256Hex } from "@/lib/api/token-crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -9,9 +10,6 @@ import { createClient } from "@/lib/supabase/server";
 // member yet, so RLS would reject both the lookup and the membership insert. Everything
 // this action does is therefore checked by hand — token hash, expiry, single use, and
 // that the signed-in email is the one that was invited.
-
-/** Deliberately identical for unknown, expired, already-accepted and wrong-recipient. */
-const GENERIC_FAILURE = "This invitation link is not valid (it may have expired or been used).";
 
 export interface AcceptState {
   error?: string;
@@ -58,8 +56,9 @@ export async function acceptInvitation(
   _prev: AcceptState,
   formData: FormData,
 ): Promise<AcceptState> {
+  const { errors } = (await getRequestDictionary()).settings.invite;
   const token = formData.get("token");
-  if (typeof token !== "string" || token.length === 0) return { error: GENERIC_FAILURE };
+  if (typeof token !== "string" || token.length === 0) return { error: errors.invalid };
 
   const supabase = await createClient();
   const {
@@ -75,12 +74,10 @@ export async function acceptInvitation(
     .maybeSingle();
 
   const invitation = data as InvitationRow | null;
-  if (!invitation || invitation.accepted_at) return { error: GENERIC_FAILURE };
-  if (Date.parse(invitation.expires_at) <= Date.now()) return { error: GENERIC_FAILURE };
+  if (!invitation || invitation.accepted_at) return { error: errors.invalid };
+  if (Date.parse(invitation.expires_at) <= Date.now()) return { error: errors.invalid };
   if (invitation.email.toLowerCase() !== user.email?.toLowerCase()) {
-    return {
-      error: `This invitation was sent to ${invitation.email}. Sign in with that account to accept it.`,
-    };
+    return { error: errors.wrongAccount(invitation.email) };
   }
 
   const { error: memberError } = await admin

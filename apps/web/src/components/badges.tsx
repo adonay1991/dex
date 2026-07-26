@@ -1,6 +1,6 @@
 import type { DecisionStatus, DecisionType } from "@dex/core";
-import { StatusMark } from "@/components/ui";
-import { shortDate, TYPE_BADGE } from "@/lib/format";
+import { ReviewOverdue, StatusMark } from "@/components/ui";
+import { TYPE_BADGE } from "@/lib/format";
 
 // Status is never color alone: symbol + text label, always (DESIGN §8). The archive marks
 // are defined once in components/ui.tsx; these are the dense variants used inside rows.
@@ -21,13 +21,10 @@ export function StatusBadge({ status }: { status: DecisionStatus }) {
 /**
  * Derived overlay, not a status (DESIGN §3): a decided decision past its review date.
  * Written in red ink in the margin, the way a reader flags a page that needs revisiting.
+ * Identical to `ReviewOverdue` by design — the words and the date format are written once,
+ * so the flag cannot say one thing in a list and another on the record. The alias stays
+ * because the rows have always called it a badge.
  */
 export function ReviewOverdueBadge({ reviewBy }: { reviewBy: string }) {
-  return (
-    <span className="inline-flex items-center gap-1 text-xs text-ink-challenged">
-      <span aria-hidden="true">⌛</span>
-      <span className="font-medium">Review overdue</span>
-      <span className="text-ink-faint">since {shortDate(reviewBy)}</span>
-    </span>
-  );
+  return <ReviewOverdue reviewBy={reviewBy} />;
 }

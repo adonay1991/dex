@@ -15,9 +15,10 @@ import { EvidenceInput, RelationInput } from "@/components/rail-forms";
 import { SharePanel } from "@/components/share-panel";
 import { SupersedePanel } from "@/components/supersede-panel";
 import { Docket, Rule, SectionLabel, Stamp, TypeLabel } from "@/components/ui";
+import { isLocale } from "@/i18n/config";
+import { getDictionary } from "@/i18n/get-dictionary";
 import { appUrl } from "@/lib/app-url";
 import {
-  actorName,
   DECISION_COLUMNS,
   type DecisionRow,
   EVENT_COLUMNS,
@@ -37,15 +38,20 @@ import {
   sortEventsForThread,
 } from "@/lib/decisions";
 import {
+  actorLabel,
+  captureChannelLabel,
   EVIDENCE_ICON,
   eventLabel,
+  evidenceKindLabel,
+  type Fmt,
   isBackdated,
   isTransition,
   marginDate,
+  participantRoleLabel,
   relationLabel,
   relativeAge,
-  STATUS_BADGE,
   shortDate,
+  statusLabel,
 } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
 
@@ -56,16 +62,20 @@ import { createClient } from "@/lib/supabase/server";
 // Whoever lands here from an old link must reach the current truth in one click, hence
 // the stamp and the banner on terminal decisions.
 
-function EvidenceLabel({ evidence }: { evidence: EvidenceRow }) {
+function EvidenceLabel({ evidence, fmt }: { evidence: EvidenceRow; fmt: Fmt }) {
   const label =
-    evidence.title ?? evidence.external_ref ?? evidence.url ?? evidence.excerpt ?? "evidence";
+    evidence.title ??
+    evidence.external_ref ??
+    evidence.url ??
+    evidence.excerpt ??
+    fmt.dict.record.evidence.untitled;
   const text = label.length > 120 ? `${label.slice(0, 117)}…` : label;
   return (
     <span className="min-w-0">
       <span className="mr-1 text-ink-faint" aria-hidden="true">
         {EVIDENCE_ICON[evidence.kind]}
       </span>
-      <span className="margin-note mr-1.5">{evidence.kind.replace(/_/g, " ")}</span>
+      <span className="margin-note mr-1.5">{evidenceKindLabel(evidence.kind, fmt)}</span>
       {evidence.url ? (
         <a
           href={evidence.url}
@@ -95,13 +105,18 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 export default async function DecisionDetailPage({
   params,
 }: {
-  params: Promise<{ ws: string; ref: string }>;
+  params: Promise<{ locale: string; ws: string; ref: string }>;
 }) {
-  const { ws, ref } = await params;
+  const { locale, ws, ref } = await params;
+  if (!isLocale(locale)) notFound();
   const decisionNumber = parseDecisionRef(ref);
   if (decisionNumber === null) notFound();
 
-  const db = await createClient();
+  const [dict, db] = await Promise.all([getDictionary(locale), createClient()]);
+  // The pair every formatter takes: the locale writes the dates, the dictionary the words.
+  const fmt: Fmt = { locale, dict };
+  const t = dict.record;
+
   const workspace = await getWorkspaceBySlug(db, ws);
   if (!workspace) notFound();
 
@@ -188,7 +203,7 @@ export default async function DecisionDetailPage({
           prefetch={false}
           className="margin-note transition-colors hover:text-stamp"
         >
-          ← {project?.name ?? "Timeline"}
+          ← {project?.name ?? t.timeline}
         </Link>
         <CopyLink url={permalink} />
       </div>
@@ -216,7 +231,7 @@ export default async function DecisionDetailPage({
 
         {terminal ? (
           <div className="hidden shrink-0 translate-x-1 translate-y-7 sm:block">
-            <Stamp>{STATUS_BADGE[decision.status].label}</Stamp>
+            <Stamp>{statusLabel(decision.status, fmt)}</Stamp>
           </div>
         ) : null}
       </header>
@@ -225,7 +240,7 @@ export default async function DecisionDetailPage({
         <p className="mt-4 border-ink-closed border-l-2 py-1 pl-3 text-ink-soft text-sm">
           {current?.kind === "current" ? (
             <>
-              {current.via?.how === "merged" ? "Merged into" : "Superseded by"}{" "}
+              {current.via?.how === "merged" ? t.lineage.mergedInto : t.lineage.supersededBy}{" "}
               {current.hops > 1 && current.via ? (
                 <>
                   <Link
@@ -235,7 +250,7 @@ export default async function DecisionDetailPage({
                   >
                     {formatDecisionRef(current.via.number)}
                   </Link>
-                  ; the current decision is{" "}
+                  {t.lineage.thenCurrent}{" "}
                 </>
               ) : null}
               <Link
@@ -251,12 +266,12 @@ export default async function DecisionDetailPage({
                 prefetch={false}
                 className="whitespace-nowrap text-stamp underline decoration-stamp/40 underline-offset-2"
               >
-                View current →
+                {t.lineage.viewCurrent}
               </Link>
             </>
           ) : current?.kind === "dead_end" ? (
             <>
-              The chain ends at{" "}
+              {t.lineage.deadEndLead}{" "}
               <Link
                 href={decisionPath(ws, current.number)}
                 prefetch={false}
@@ -264,10 +279,10 @@ export default async function DecisionDetailPage({
               >
                 {formatDecisionRef(current.number)}
               </Link>
-              , which is {current.status} — there is no current decision.
+              {t.lineage.deadEndTail(statusLabel(current.status, fmt).toLocaleLowerCase(locale))}
             </>
           ) : (
-            <>This decision is {decision.status}; nothing replaces it.</>
+            t.lineage.noSuccessor(statusLabel(decision.status, fmt).toLocaleLowerCase(locale))
           )}
         </p>
       ) : null}
@@ -275,14 +290,12 @@ export default async function DecisionDetailPage({
       {decision.statement ? (
         <p className="prose-record mt-6 whitespace-pre-wrap">{decision.statement}</p>
       ) : (
-        <p className="mt-6 text-ink-faint text-sm italic">
-          No statement recorded yet — what was decided is still only in the title.
-        </p>
+        <p className="mt-6 text-ink-faint text-sm italic">{t.statementMissing}</p>
       )}
 
       {decision.context ? (
         <section className="mt-7">
-          <SectionLabel>Why — context at the time</SectionLabel>
+          <SectionLabel>{t.contextHeading}</SectionLabel>
           <p className="prose-record whitespace-pre-wrap text-[1rem] text-ink-soft">
             {decision.context}
           </p>
@@ -291,10 +304,14 @@ export default async function DecisionDetailPage({
 
       <Rule className="mt-8" />
       <dl className="grid grid-cols-2 gap-x-6 gap-y-4 py-4 sm:grid-cols-4">
-        <Field label="Decided">{shortDate(decision.decided_at)}</Field>
-        <Field label="Review by">{shortDate(decision.review_by)}</Field>
-        <Field label="Captured via">{decision.captured_via}</Field>
-        <Field label="Tags">{decision.tags.length > 0 ? decision.tags.join(" · ") : "—"}</Field>
+        <Field label={t.fields.decided}>{shortDate(decision.decided_at, fmt)}</Field>
+        <Field label={t.fields.reviewBy}>{shortDate(decision.review_by, fmt)}</Field>
+        <Field label={t.fields.capturedVia}>
+          {captureChannelLabel(decision.captured_via, fmt)}
+        </Field>
+        <Field label={t.fields.tags}>
+          {decision.tags.length > 0 ? decision.tags.join(" · ") : t.fields.empty}
+        </Field>
       </dl>
       <Rule />
 
@@ -310,14 +327,12 @@ export default async function DecisionDetailPage({
 
       <div className="mt-10 grid gap-10 lg:grid-cols-[minmax(0,1fr)_18rem]">
         {/* (C) Append-only thread */}
-        <section aria-label="Decision thread">
-          <SectionLabel>
-            Thread — {events.length} {events.length === 1 ? "entry" : "entries"}, oldest first
-          </SectionLabel>
+        <section aria-label={t.thread.aria}>
+          <SectionLabel>{t.thread.heading(events.length)}</SectionLabel>
 
           {events.length === 0 ? (
             <p className="border-paper-line border-y border-dashed py-8 text-center text-ink-faint text-sm">
-              Nothing has been added since this was opened.
+              {t.thread.empty}
             </p>
           ) : (
             <ol className="border-paper-line border-b">
@@ -328,10 +343,10 @@ export default async function DecisionDetailPage({
                   <li key={event.id} className="ledger-row">
                     <div className="min-w-0">
                       <div className="margin-note tabular-nums">
-                        {marginDate(event.occurred_at)}
+                        {marginDate(event.occurred_at, fmt)}
                       </div>
                       <div className="mt-0.5 truncate font-mono text-[0.625rem] text-ink-faint">
-                        {actorName(event, profiles)}
+                        {actorLabel(event, profiles, fmt)}
                       </div>
                     </div>
 
@@ -346,18 +361,18 @@ export default async function DecisionDetailPage({
                                 : "text-ink-soft"
                           }`}
                         >
-                          {eventLabel(event.event_type)}
+                          {eventLabel(event.event_type, fmt)}
                         </span>
                         {/* Bibliographic aside, set apart from the small-caps event type so
                             the two do not read as one string. */}
                         {backdated ? (
                           <span className="font-display text-ink-faint text-xs italic">
-                            recorded {shortDate(event.recorded_at)}
+                            {t.thread.recordedOn(shortDate(event.recorded_at, fmt))}
                           </span>
                         ) : null}
                         {isRetracted ? (
                           <span className="font-display text-ink-challenged text-xs italic">
-                            retracted
+                            {t.thread.retracted}
                           </span>
                         ) : null}
                       </div>
@@ -376,7 +391,7 @@ export default async function DecisionDetailPage({
                         <ul className="mt-2 space-y-1 border-paper-line border-l pl-3 text-xs">
                           {(pinned.get(event.id) ?? []).map((item) => (
                             <li key={item.id}>
-                              <EvidenceLabel evidence={item} />
+                              <EvidenceLabel evidence={item} fmt={fmt} />
                             </li>
                           ))}
                         </ul>
@@ -397,17 +412,15 @@ export default async function DecisionDetailPage({
         {/* (B) Context rail — file notes, not cards. */}
         <aside className="space-y-7">
           <section>
-            <SectionLabel>Evidence ({evidence.length})</SectionLabel>
+            <SectionLabel>{t.evidence.heading(evidence.length)}</SectionLabel>
             <Rule className="mb-2" />
             {evidence.length === 0 ? (
-              <p className="text-ink-faint text-xs italic">
-                No receipts yet — a decision without evidence is hearsay.
-              </p>
+              <p className="text-ink-faint text-xs italic">{t.evidence.empty}</p>
             ) : (
               <ul className="space-y-1.5 text-xs leading-relaxed">
                 {evidence.map((item) => (
                   <li key={item.id}>
-                    <EvidenceLabel evidence={item} />
+                    <EvidenceLabel evidence={item} fmt={fmt} />
                   </li>
                 ))}
               </ul>
@@ -416,16 +429,16 @@ export default async function DecisionDetailPage({
           </section>
 
           <section>
-            <SectionLabel>Relations ({relations.length})</SectionLabel>
+            <SectionLabel>{t.relations.heading(relations.length)}</SectionLabel>
             <Rule className="mb-2" />
             {relations.length === 0 ? (
-              <p className="text-ink-faint text-xs italic">Nothing else points here.</p>
+              <p className="text-ink-faint text-xs italic">{t.relations.empty}</p>
             ) : (
               <ul className="space-y-2 text-xs">
                 {relations.map(({ relation, direction, other }) => (
                   <li key={`${relation.id}-${direction}`}>
                     <span className="margin-note mr-1.5">
-                      {relationLabel(relation.relation_type, direction)}
+                      {relationLabel(relation.relation_type, direction, fmt)}
                     </span>
                     {other ? (
                       <>
@@ -441,7 +454,7 @@ export default async function DecisionDetailPage({
                         </span>
                       </>
                     ) : (
-                      <span className="text-ink-faint">(not visible to you)</span>
+                      <span className="text-ink-faint">{t.relations.hidden}</span>
                     )}
                     {relation.note ? (
                       <span className="mt-0.5 block text-ink-faint">{relation.note}</span>
@@ -454,10 +467,10 @@ export default async function DecisionDetailPage({
           </section>
 
           <section>
-            <SectionLabel>Participants ({participants.length})</SectionLabel>
+            <SectionLabel>{t.participants.heading(participants.length)}</SectionLabel>
             <Rule className="mb-2" />
             {participants.length === 0 ? (
-              <p className="text-ink-faint text-xs italic">Nobody recorded yet.</p>
+              <p className="text-ink-faint text-xs italic">{t.participants.empty}</p>
             ) : (
               <ul className="space-y-1 text-xs">
                 {participants.map((participant) => (
@@ -465,9 +478,11 @@ export default async function DecisionDetailPage({
                     <span className="min-w-0 truncate text-ink">
                       {(participant.user_id ? profiles.get(participant.user_id) : null) ??
                         participant.display_name ??
-                        "external party"}
+                        t.participants.external}
                     </span>
-                    <span className="margin-note shrink-0">{participant.role}</span>
+                    <span className="margin-note shrink-0">
+                      {participantRoleLabel(participant.role, fmt)}
+                    </span>
                   </li>
                 ))}
               </ul>
@@ -476,7 +491,7 @@ export default async function DecisionDetailPage({
 
           <SharePanel decisionId={decision.id} />
 
-          <p className="margin-note">Last activity {relativeAge(decision.updated_at)}</p>
+          <p className="margin-note">{t.lastActivity(relativeAge(decision.updated_at, fmt))}</p>
         </aside>
       </div>
     </div>

@@ -47,7 +47,23 @@ estado "postponed" de Rust RFCs, Y-statements como techo de captura en caliente,
   `dex-extract` sobre la suscripción existente (ver §6.3). Batch API y prompt caching quedan
   descartados para la extracción (volumen ocasional: batch es asíncrono y el caching nunca
   acertaría con TTL de 5 min).
-- **Código siempre en inglés** (schema, types, UI copy); prosa de docs en español.
+- **Código siempre en inglés** (schema, types, claves de i18n, comentarios); prosa de docs en
+  español. Esta regla se refiere a los ARTEFACTOS de código, no a lo que lee una persona.
+- **Producto bilingüe español/inglés** *(decisión 2026-07-26, pedida por el dueño; enmienda la
+  línea anterior, que hasta hoy decía "UI copy en inglés")*: el idioma vive en la URL
+  (`/es/…`, `/en/…`) para que un enlace pegado en un chat abra en el idioma en que se
+  compartió, y no en el que prefiera el navegador de quien lo recibe. Sin dependencias nuevas:
+  segmento `[locale]`, un diccionario por superficie y un envoltorio de `Link` que antepone el
+  idioma, de modo que ningún `href` lo lleva escrito y `@dex/core` —que comparte el CLI— sigue
+  sin saber nada de prefijos web.
+  Lo que NO cambia: las claves, los comentarios, los identificadores y el diccionario de
+  referencia siguen en inglés, y el inglés es el idioma contra el que se tipa el español, así
+  que una traducción que falte es un error de compilación y no un hueco en blanco.
+  Excepciones deliberadas: el permalink inmutable `/d/{uuid}` no lleva idioma (uno que cambia
+  con el lector no sería inmutable) y las rutas de máquina (`/api`, `/auth`) tampoco.
+  Lo que sale del producto sin URL de la que deducir el idioma lo resuelve su propio canal: el
+  digest semanal por variable de entorno por despliegue, el CLI por `DEX_LANG`/`LC_ALL`/`LANG`,
+  y las Server Actions por la cookie que el proxy escribe en cada petición.
 
 ## 3. Contrato canónico (congelado — fuente única `@decis/core`)
 

@@ -5,6 +5,7 @@ import { useActionState, useState } from "react";
 import { type ActionState, appendEvent } from "@/actions/decisions";
 import { inputClass, labelClass, primaryButtonClass } from "@/components/form-styles";
 import { SectionLabel } from "@/components/ui";
+import { useI18n } from "@/i18n/provider";
 import { eventLabel } from "@/lib/format";
 
 // The thread is append-only: this composer only ever adds. Which event types are on
@@ -21,6 +22,10 @@ export function EventComposer({
   decisionId: string;
   status: DecisionStatus;
 }) {
+  // The whole pair, not just the dictionary: `eventLabel` is shared with the server and
+  // takes the reader's language as an argument rather than reading a hook of its own.
+  const i18n = useI18n();
+  const t = i18n.dict.record.composer;
   const [state, action, pending] = useActionState(appendEvent, initial);
   const options = appendableEventTypes(status).filter((type) => type !== "retracted");
   const [eventType, setEventType] = useState<DecisionEventType>(
@@ -32,12 +37,12 @@ export function EventComposer({
       action={action}
       className="space-y-3 rounded-[3px] border border-paper-line bg-paper-edge/60 p-4"
     >
-      <SectionLabel>Record what happened</SectionLabel>
+      <SectionLabel>{t.heading}</SectionLabel>
       <input type="hidden" name="decisionId" value={decisionId} />
 
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="block">
-          <span className={labelClass}>Entry type</span>
+          <span className={labelClass}>{t.entryType}</span>
           <select
             name="eventType"
             value={eventType}
@@ -46,37 +51,37 @@ export function EventComposer({
           >
             {options.map((type) => (
               <option key={type} value={type}>
-                {eventLabel(type)}
+                {eventLabel(type, i18n)}
               </option>
             ))}
           </select>
         </label>
         <label className="block">
-          <span className={labelClass}>When it happened (optional)</span>
+          <span className={labelClass}>{t.occurredAt}</span>
           <input type="date" name="occurredAt" className={inputClass} />
         </label>
       </div>
 
       {eventType === "review_extended" ? (
         <label className="block">
-          <span className={labelClass}>New review date</span>
+          <span className={labelClass}>{t.reviewBy}</span>
           <input type="date" name="reviewBy" required className={inputClass} />
         </label>
       ) : null}
 
       <label className="block">
-        <span className={labelClass}>What happened</span>
+        <span className={labelClass}>{t.body}</span>
         <textarea
           name="body"
           rows={3}
           maxLength={20_000}
           className={inputClass}
-          placeholder="Add to the record…"
+          placeholder={t.bodyPlaceholder}
         />
       </label>
 
       <label className="block">
-        <span className={labelClass}>Evidence pinned to this entry (one per line)</span>
+        <span className={labelClass}>{t.links}</span>
         <textarea
           name="links"
           rows={2}
@@ -92,7 +97,7 @@ export function EventComposer({
       ) : null}
 
       <button type="submit" disabled={pending} className={primaryButtonClass}>
-        {pending ? "Recording…" : "Record entry"}
+        {pending ? t.pending : t.submit}
       </button>
     </form>
   );

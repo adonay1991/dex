@@ -1,6 +1,7 @@
 import type { DecisionDetail, DecisionRecord, DexClient } from "@dex/api-client";
 import { decisionPath, decisionUuidPath, formatDecisionRef, parseDecisionRef } from "@dex/core";
 import { usageError } from "./errors";
+import type { Messages } from "./i18n";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -9,13 +10,11 @@ export function isUuid(value: string): boolean {
 }
 
 /** Accepts `DEC-42`, `dec-42`, `#DEC-42` or a uuid; anything else is a usage error. */
-export function normalizeRef(input: string): string {
+export function normalizeRef(t: Messages, input: string): string {
   const trimmed = input.trim();
   if (isUuid(trimmed)) return trimmed.toLowerCase();
   const number = parseDecisionRef(trimmed);
-  if (number === null) {
-    throw usageError(`"${input}" is not a decision ref (expected DEC-<n> or a uuid)`);
-  }
+  if (number === null) throw usageError(t.refs.notADecisionRef(input));
   return formatDecisionRef(number);
 }
 
@@ -24,11 +23,12 @@ export function normalizeRef(input: string): string {
  * roundtrip); `DEC-n` costs one GET, which also validates the workspace.
  */
 export async function resolveDecision(
+  t: Messages,
   client: DexClient,
   ref: string,
   workspace?: string,
 ): Promise<{ id: string; ref: string; detail: DecisionDetail | null }> {
-  const normalized = normalizeRef(ref);
+  const normalized = normalizeRef(t, ref);
   if (isUuid(normalized)) return { id: normalized, ref: normalized, detail: null };
   const detail = await client.getDecision(normalized, workspace);
   return { id: detail.decision.id, ref: detail.decision.ref ?? normalized, detail };

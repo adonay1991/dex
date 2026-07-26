@@ -1,36 +1,43 @@
+import { notFound } from "next/navigation";
 import { NavLink } from "@/components/nav-link";
+import { isLocale } from "@/i18n/config";
+import { getDictionary } from "@/i18n/get-dictionary";
 
 export default async function SettingsLayout({
   children,
   params,
 }: {
   children: React.ReactNode;
-  params: Promise<{ ws: string }>;
+  params: Promise<{ locale: string; ws: string }>;
 }) {
-  const { ws } = await params;
+  const { locale, ws } = await params;
+  if (!isLocale(locale)) notFound();
+  const { settings } = await getDictionary(locale);
 
   return (
     <div className="mx-auto max-w-3xl px-5 py-8 pb-28 sm:px-8">
       <header>
-        <p className="margin-note text-ink-soft">Workspace</p>
-        <h1 className="mt-1 font-display text-3xl leading-tight tracking-tight">Settings</h1>
+        <p className="margin-note text-ink-soft">{settings.eyebrow}</p>
+        <h1 className="mt-1 font-display text-3xl leading-tight tracking-tight">
+          {settings.title}
+        </h1>
       </header>
 
       <nav
-        aria-label="Settings"
+        aria-label={settings.tabs.label}
         className="mt-6 flex gap-6 overflow-x-auto border-b border-paper-line"
       >
         <NavLink href={`/${ws}/settings/projects`} variant="tab">
-          Projects
+          {settings.tabs.projects}
         </NavLink>
         <NavLink href={`/${ws}/settings/tokens`} variant="tab">
-          API tokens
+          {settings.tabs.tokens}
         </NavLink>
         <NavLink href={`/${ws}/settings/members`} variant="tab">
-          Members
+          {settings.tabs.members}
         </NavLink>
         <NavLink href={`/${ws}/settings/shares`} variant="tab">
-          Share links
+          {settings.tabs.shares}
         </NavLink>
       </nav>
 

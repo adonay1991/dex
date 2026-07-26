@@ -16,6 +16,7 @@ import { runSupersede } from "./commands/supersede";
 import { type Ctx, createCtx } from "./ctx";
 import { EXIT, type ExitCode, toCliError } from "./errors";
 import { commandHelp, emitHelp } from "./help";
+import { CLI_LOCALES, detectLocale, isCliLocale, scanLangFlag } from "./i18n";
 import { colorsEnabled, emitJsonError, emitJsonOk } from "./output";
 import { VERSION } from "./version";
 
@@ -73,13 +74,27 @@ export async function run(
   const env = overrides.env ?? process.env;
   const json = overrides.json ?? args.includes("--json");
   const stdoutIsTty = overrides.stdoutIsTty ?? process.stdout.isTTY === true;
+  // Language before anything else: the very first message this run can write — an unknown
+  // command, a bad flag — has to already be in the right one.
+  const langFlag = scanLangFlag(args);
+  const locale = overrides.locale ?? detectLocale(env, langFlag);
   const ctx = createCtx({
     ...overrides,
     argv: args.slice(1),
     env,
     json,
+    locale,
     color: overrides.color ?? (!json && colorsEnabled(env, stdoutIsTty)),
   });
+
+  // An unrecognised --lang is a usage error, not a silent fall back to English: the point
+  // of passing it is to be sure which language you get.
+  if (langFlag !== undefined && !isCliLocale(langFlag)) {
+    const message = ctx.t.flags.unknownLang(langFlag, CLI_LOCALES);
+    if (json) emitJsonError(ctx, "usage", message);
+    else ctx.err(`error: ${message}`);
+    return EXIT.USAGE;
+  }
 
   const first = args[0];
 
@@ -93,8 +108,8 @@ export async function run(
 
   if (first === "--help" || first === "-h" || first === "help") {
     const topic = args[1];
-    if (topic && !commandHelp(topic)) {
-      const message = `no help topic for "${topic}"`;
+    if (topic && !commandHelp(ctx.t, topic)) {
+      const message = ctx.t.dispatch.noHelpTopic(topic);
       if (json) emitJsonError(ctx, "usage", message);
       else ctx.err(`error: ${message}`);
       return EXIT.USAGE;
@@ -108,18 +123,20 @@ export async function run(
       command = runAdd;
       ctx.argv = args; // the title is the first positional of `add`
     } else {
+      const t = ctx.t;
+      const suggestion = suggestCommand(first);
       const hint = first.startsWith("-")
-        ? `unknown flag: ${first}`
-        : `unknown command: ${first}${
-            suggestCommand(first) ? ` (did you mean \`dex ${suggestCommand(first)}\`?)` : ""
-          }`;
+        ? t.dispatch.unknownFlag(first)
+        : suggestion
+          ? t.dispatch.unknownCommandDidYouMean(first, suggestion)
+          : t.dispatch.unknownCommand(first);
       // `dex --json ls` is a common reflex: point at the fix instead of the flag list.
       const misplaced = args.find((token) => !token.startsWith("-") && token in COMMANDS);
       const detail = first.startsWith("-")
         ? misplaced
-          ? `flags go after the command: try \`dex ${misplaced} … ${first}\``
-          : 'flags go after the command or the title: dex "<title>" --json'
-        : 'to record a decision, quote the whole title: dex "<title>"';
+          ? t.dispatch.flagsGoAfterCommand(misplaced, first)
+          : t.dispatch.flagsGoAfterCommandOrTitle
+        : t.dispatch.quoteTheTitle;
       if (json) emitJsonError(ctx, "usage", `${hint} — ${detail}`);
       else {
         ctx.err(`error: ${hint}`);
@@ -140,7 +157,7 @@ export async function run(
       for (const line of cliError.message.split("\n")) ctx.err(line);
     } else {
       ctx.err(`error: ${cliError.message}`);
-      if (cliError.exitCode === EXIT.USAGE) ctx.err("run `dex help <command>` for usage");
+      if (cliError.exitCode === EXIT.USAGE) ctx.err(ctx.t.dispatch.usageHint);
     }
     return cliError.exitCode;
   }

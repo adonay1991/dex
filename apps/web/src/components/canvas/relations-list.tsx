@@ -1,7 +1,8 @@
 import { decisionPath, formatDecisionRef } from "@dex/core";
-import Link from "next/link";
 import type { RecordSummary } from "@/components/canvas/types";
+import { Link } from "@/components/link";
 import { SectionLabel } from "@/components/ui";
+import { type Fmt, relationLabel } from "@/lib/format";
 import type { CanvasEdge } from "@/lib/graph";
 
 // The same linkage, written out. A graph that only exists as pixels is unreadable to a
@@ -24,10 +25,12 @@ export function RelationsList({
   ws,
   edges,
   records,
+  fmt,
 }: {
   ws: string;
   edges: CanvasEdge[];
   records: Record<string, RecordSummary>;
+  fmt: Fmt;
 }) {
   if (edges.length === 0) return null;
 
@@ -36,21 +39,20 @@ export function RelationsList({
   );
 
   return (
-    <section className="mt-8" aria-label="Relations in words">
-      <SectionLabel>Relations, in words</SectionLabel>
+    <section className="mt-8" aria-label={fmt.dict.canvas.list.label}>
+      <SectionLabel>{fmt.dict.canvas.list.title}</SectionLabel>
       <ul className="border-t border-paper-line">
         {ordered.map((edge) => {
           const from = records[edge.source];
           const to = records[edge.target];
+          const label = relationLabel(edge.data.relationType, "outgoing", fmt);
           return (
             <li key={edge.id} className="ledger-row">
-              <span className="margin-note pt-0.5">
-                {edge.data.relationType.replace(/_/g, " ")}
-              </span>
+              <span className="margin-note pt-0.5">{label}</span>
               <span className="text-sm text-ink">
                 <Ref ws={ws} number={edge.data.fromNumber} />{" "}
                 <span className="font-display">{from?.title ?? ""}</span>{" "}
-                <span className="text-ink-soft">{edge.data.label}</span>{" "}
+                <span className="text-ink-soft">{label}</span>{" "}
                 <Ref ws={ws} number={edge.data.toNumber} />{" "}
                 <span className="font-display">{to?.title ?? ""}</span>
                 {edge.data.note ? (

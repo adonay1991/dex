@@ -1,5 +1,8 @@
 # Operator guide — what only you can do
 
+> **English** · [Español](OPERATOR.es.md) — two files kept by hand, in parallel. Changing
+> one of them is half a change: edit both, in the same commit.
+
 Everything in this repo runs locally with no external accounts. The items below are the
 ones that need credentials or an outward-facing action, so they are implemented,
 env-gated and documented — never executed automatically.
@@ -14,6 +17,12 @@ bun run db:seed       # dev user + "atlax" workspace + the 3 casara cases
 bun run --filter '@dex/web' dev     # http://localhost:3100
 # login: adonay@dex.local / dex-local-dev-1
 ```
+
+The language lives in the URL: a bare address redirects to `/es/…` or `/en/…` — Spanish
+unless the browser asks for otherwise, and after that whatever you last read, remembered
+in a `dex-locale` cookie. The switch at the bottom of the sidebar navigates to the same
+page in the other language. `/api`, `/auth` and the `/d` permalinks carry no language and
+are never redirected.
 
 Full gate: `bun run ci:local`. It runs `lint`, `typecheck`, `bun test`, `test:db` and
 `build`, in that order, stopping at the first failure. Those are the same checks as
@@ -40,7 +49,7 @@ there is no browser or end-to-end layer.
 
 ## 2. CLI against your local stack
 
-Create a token in the app (Settings → Tokens), then:
+Create a token in the app (workspace settings, `…/settings/tokens`), then:
 
 ```bash
 bun link --cwd packages/cli          # or run it as: bun packages/cli/src/index.ts
@@ -51,7 +60,7 @@ dex "Restore same-campaign idempotency" -t architecture -w "premise disproved" -
 
 For agent sessions use an **agent token** (`dexw_…`, capture scope, short TTL) — never
 your personal PAT. Captures from agent tokens are forced to `draft` and land in
-`/{workspace}/triage` for a human gesture.
+`/{es|en}/{workspace}/triage` for a human gesture.
 
 ## 3. Things that need you (nothing here is done automatically)
 
@@ -59,8 +68,8 @@ your personal PAT. Captures from agent tokens are forced to `draft` and land in
 |---|---|---|
 | **GitHub repo** | The repo has no remote; commits are local only. | `gh repo create dex --private --source . --push` (personal account: `adonay1991`). |
 | **Supabase cloud project** | Production database + backups (Pro plan ≈ $25/mo — free tier has no backups and pauses). | Create the project, then `supabase link --project-ref <ref>` and `supabase db push`. Set the env vars in Vercel. |
-| **Vercel deploy** | Hosting + the weekly cron (`vercel.json` already declares it). | `vercel link` and set `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_JWT_SECRET`, `NEXT_PUBLIC_APP_URL`, `CRON_SECRET`. |
-| **Provider sign-in (Google / Microsoft)** — **deferred, not implemented** | Not a switch: it is code nobody has written. Nothing under `apps/web/src` calls `signInWithOAuth`, so no provider flow can start. `/auth/callback` exists but only finishes a flow something else began, and turning the providers on in the Supabase dashboard changes nothing by itself. | Deferred — you have said you do not need it yet, and email+password is the only way in. To pick it up: add a provider button on `/login` calling `supabase.auth.signInWithOAuth({ provider, options: { redirectTo: <origin>/auth/callback } })`, then register client id/secret in each console (Microsoft = `azure`, tenant `common`) and enable the provider in Supabase. |
+| **Vercel deploy** | Hosting + the weekly cron (`apps/web/vercel.json` already declares it: Mondays 07:00 UTC). | `vercel link` and set `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_JWT_SECRET`, `NEXT_PUBLIC_APP_URL`, `CRON_SECRET`. |
+| **Provider sign-in (Google / Microsoft)** — **deferred, not implemented** | Not a switch: it is code nobody has written. Nothing under `apps/web/src` calls `signInWithOAuth`, so no provider flow can start. `/auth/callback` exists but only finishes a flow something else began, and turning the providers on in the Supabase dashboard changes nothing by itself. | Deferred — you have said you do not need it yet, and email+password is the only way in. To pick it up: add a provider button on `/{es\|en}/login` (`apps/web/src/app/[locale]/login/page.tsx`) calling `supabase.auth.signInWithOAuth({ provider, options: { redirectTo: <origin>/auth/callback } })`, then register client id/secret in each console (Microsoft = `azure`, tenant `common`) and enable the provider in Supabase. |
 | **Teams weekly digest** | Needs an incoming-webhook URL from your Teams channel, plus `CRON_SECRET` — without that one `GET /api/cron/digest` answers 401 to everybody, cron included. | Set **both** `TEAMS_WEBHOOK_URL` and `TEAMS_WEBHOOK_WORKSPACE=<slug>`. The global URL is only used for the workspace it names (`teamsWebhookFor`, `apps/web/src/lib/digest.ts`), so setting the URL alone pushes nothing while the endpoint still answers `200` with `"pushedToTeams": false` — a silent no-op. `TEAMS_WEBHOOK_URL_<SLUG>` (slug uppercased, dashes → underscores) is per-workspace and needs no pairing. With no webhook at all the endpoint still returns the markdown for you to paste. |
 | **In-app AI extraction** — **not wired** | The key is advertised but read by nothing: `grep -rn ANTHROPIC_API_KEY apps/web/src packages` returns no match. Setting `ANTHROPIC_API_KEY` today changes no behaviour — the extraction endpoint and its UI are unbuilt. | The path that works now is the `dex-extract` skill (`.claude/skills/dex-extract/`): same extraction contract, run through your Claude subscription, drafts recorded via the CLI. Wiring the in-app version is pending work, not a toggle. |
 | **JWT secret check** | The CLI API bridges PAT → Supabase JWT with the legacy HS256 secret. | On a fresh cloud project confirm `SUPABASE_JWT_SECRET` exists (Settings → API). If Supabase ever drops it, the fallback is documented in `docs/design/DESIGN.md` §7. |
@@ -76,8 +85,9 @@ your personal PAT. Captures from agent tokens are forced to `draft` and land in
 
 `dex export` is the intended long-term path, but **it is not usable today**: it needs an
 API token and `api_token` has 0 rows, and `dex` is not on the PATH (`bun link --cwd
-packages/cli` has never run). Until you mint a token in Settings → Tokens and link the
-CLI, the backup that works is a dump straight out of the container.
+packages/cli` has never run). Until you mint a token in the settings
+(`…/settings/tokens`) and link the CLI, the backup that works is a dump straight out of
+the container.
 
 ### Rescue copy — before any reset
 

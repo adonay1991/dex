@@ -1,7 +1,7 @@
 import { DECISION_TYPES, type DecisionType } from "@dex/core";
-import Link from "next/link";
 import { type CanvasQuery, canvasHref, DEPTH_OPTIONS } from "@/components/canvas/query";
-import { TYPE_BADGE } from "@/lib/format";
+import { Link } from "@/components/link";
+import { type Fmt, TYPE_BADGE } from "@/lib/format";
 
 // Filters as index tabs on the edge of the drawer: plain links, no javascript, each one a
 // pasteable view of the archive.
@@ -46,6 +46,7 @@ export function CanvasToolbar({
   projects,
   focusRef,
   focusMissing,
+  fmt,
 }: {
   base: string;
   query: CanvasQuery;
@@ -54,16 +55,19 @@ export function CanvasToolbar({
   focusRef: string | null;
   /** A `?focus=` ref that named nothing in scope — asked for, but not on the table. */
   focusMissing?: string | null;
+  fmt: Fmt;
 }) {
+  const t = fmt.dict.canvas.toolbar;
+
   return (
     <section
-      aria-label="Canvas filters"
+      aria-label={t.label}
       className="mb-4 space-y-2 rounded-[2px] border border-paper-line bg-paper-edge/50 p-3"
     >
       {projects.length > 1 ? (
-        <Row label="Project">
+        <Row label={t.project}>
           <Chip href={canvasHref(base, { ...query, project: null })} selected={!query.project}>
-            all
+            {t.all}
           </Chip>
           {projects.map((project) => (
             <Chip
@@ -77,9 +81,9 @@ export function CanvasToolbar({
         </Row>
       ) : null}
 
-      <Row label="Kind">
+      <Row label={t.kind}>
         <Chip href={canvasHref(base, { ...query, type: null })} selected={!query.type}>
-          all
+          {t.all}
         </Chip>
         {DECISION_TYPES.map((type: DecisionType) => (
           <Chip
@@ -92,22 +96,23 @@ export function CanvasToolbar({
         ))}
       </Row>
 
-      <Row label="Show">
+      <Row label={t.show}>
         <Chip href={canvasHref(base, { ...query, live: !query.live })} selected={!!query.live}>
-          only what stands
+          {t.onlyWhatStands}
         </Chip>
         <Chip
           href={canvasHref(base, { ...query, unlinked: !query.unlinked })}
           selected={!!query.unlinked}
         >
-          include unlinked
+          {t.includeUnlinked}
         </Chip>
       </Row>
 
       {focusRef ? (
-        <Row label="Focus">
+        <Row label={t.focus}>
           <span className="text-[11px] text-ink-soft">
-            centred on <span className="font-mono">{focusRef}</span>, showing
+            {t.centredOn} <span className="font-mono">{focusRef}</span>
+            {t.showing}
           </span>
           {DEPTH_OPTIONS.map((option) => (
             <Chip
@@ -115,7 +120,7 @@ export function CanvasToolbar({
               href={canvasHref(base, { ...query, depth: option.value })}
               selected={(query.depth ?? 1) === option.value}
             >
-              {option.label}
+              {t.depth[option.value]}
             </Chip>
           ))}
           <Link
@@ -123,7 +128,7 @@ export function CanvasToolbar({
             prefetch={false}
             className="ml-1 text-[11px] text-ink-faint underline decoration-paper-line underline-offset-2 hover:text-stamp"
           >
-            Clear focus
+            {t.clearFocus}
           </Link>
         </Row>
       ) : null}
@@ -131,16 +136,16 @@ export function CanvasToolbar({
       {/* Silently drawing a different graph when `?focus=` names nothing in scope reads as
           the canvas ignoring the request — say so instead, and offer the way out. */}
       {focusMissing ? (
-        <Row label="Focus">
+        <Row label={t.focus}>
           <span role="status" className="text-[11px] text-ink-challenged">
-            {focusMissing} isn't on the table — it doesn't exist, or falls outside what's loaded.
+            {t.missing(focusMissing)}
           </span>
           <Link
             href={canvasHref(base, { ...query, focus: null })}
             prefetch={false}
             className="ml-1 text-[11px] text-ink-faint underline decoration-paper-line underline-offset-2 hover:text-stamp"
           >
-            Clear
+            {t.clear}
           </Link>
         </Row>
       ) : null}

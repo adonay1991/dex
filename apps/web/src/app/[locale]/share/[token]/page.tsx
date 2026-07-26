@@ -1,7 +1,9 @@
-import type { DecisionStatus, DecisionType } from "@dex/core";
+import type { DecisionEventType, DecisionStatus, DecisionType, EvidenceKind } from "@dex/core";
 import { formatDecisionRef, resolveRetractedIds } from "@dex/core";
 import { notFound } from "next/navigation";
 import { Docket, SectionLabel, Stamp, StatusMark, TypeLabel } from "@/components/ui";
+import { isLocale } from "@/i18n/config";
+import { getDictionary } from "@/i18n/get-dictionary";
 import { sha256Hex } from "@/lib/hash";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -11,6 +13,9 @@ export const dynamic = "force-dynamic";
 // the token is resolved server-side and only this decision is ever returned. The reader
 // has the least context of anyone, so the page reads as a document — provenance at the
 // top, the record in prose, the thread underneath — and never as an app.
+//
+// The language comes from the URL, and there is no switch here: whoever issued the link
+// chose it (actions/share.ts), because this reader has no session to remember a choice in.
 
 const TERMINAL: DecisionStatus[] = ["superseded", "reverted", "merged"];
 
@@ -21,9 +26,12 @@ function fmt(iso: string): string {
 export default async function SharedDecisionPage({
   params,
 }: {
-  params: Promise<{ token: string }>;
+  params: Promise<{ locale: string; token: string }>;
 }) {
-  const { token } = await params;
+  const { locale, token } = await params;
+  if (!isLocale(locale)) notFound();
+  const dict = await getDictionary(locale);
+  const copy = dict.settings.sharedRecord;
   const db = createAdminClient();
 
   const { data: link } = await db
@@ -69,8 +77,10 @@ export default async function SharedDecisionPage({
   return (
     <main className="mx-auto max-w-2xl px-5 py-10 sm:px-8">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-paper-line pb-3">
-        <span className="margin-note text-ink-soft">Shared record · read only</span>
-        <span className="margin-note text-ink-soft">Access expires {fmt(link.expires_at)}</span>
+        <span className="margin-note text-ink-soft">{copy.banner}</span>
+        <span className="margin-note text-ink-soft">
+          {copy.accessExpires(fmt(link.expires_at))}
+        </span>
       </div>
 
       <header className="mt-8">
@@ -80,14 +90,16 @@ export default async function SharedDecisionPage({
             <TypeLabel type={decision.decision_type as DecisionType} />
             <StatusMark status={status} />
             {decision.decided_at ? (
-              <span className="margin-note text-ink-soft">decided {fmt(decision.decided_at)}</span>
+              <span className="margin-note text-ink-soft">
+                {copy.decided(fmt(decision.decided_at))}
+              </span>
             ) : null}
             {decision.review_by ? (
-              <span className="margin-note text-ink-soft">review by {decision.review_by}</span>
+              <span className="margin-note text-ink-soft">{copy.reviewBy(decision.review_by)}</span>
             ) : null}
           </div>
           {/* The overprint is reserved for records that are closed. */}
-          {TERMINAL.includes(status) ? <Stamp>{status}</Stamp> : null}
+          {TERMINAL.includes(status) ? <Stamp>{dict.status[status]}</Stamp> : null}
         </div>
 
         <h1 className="mt-4 font-display text-3xl leading-tight tracking-tight">
@@ -100,18 +112,20 @@ export default async function SharedDecisionPage({
 
       {decision.context ? (
         <section className="mt-8">
-          <SectionLabel>Why</SectionLabel>
+          <SectionLabel>{copy.why}</SectionLabel>
           <p className="prose-record whitespace-pre-wrap text-ink-soft">{decision.context}</p>
         </section>
       ) : null}
 
       {evidence?.length ? (
         <section className="mt-8">
-          <SectionLabel>Evidence</SectionLabel>
+          <SectionLabel>{copy.evidence}</SectionLabel>
           <ul>
             {evidence.map((e, i) => (
               <li key={`${e.kind}-${e.external_ref ?? i}`} className="ledger-row">
-                <span className="margin-note text-ink-soft">{e.kind.replace(/_/g, " ")}</span>
+                <span className="margin-note text-ink-soft">
+                  {copy.evidenceKinds[e.kind as EvidenceKind]}
+                </span>
                 <div className="min-w-0">
                   {e.url ? (
                     <a
@@ -139,7 +153,7 @@ export default async function SharedDecisionPage({
       ) : null}
 
       <section className="mt-8">
-        <SectionLabel>What happened next</SectionLabel>
+        <SectionLabel>{copy.whatHappenedNext}</SectionLabel>
         <ol>
           {(events ?? []).map((ev) => {
             // An external reader has the least context: a retracted entry must never
@@ -152,18 +166,20 @@ export default async function SharedDecisionPage({
                 <span className="margin-note text-ink-soft">{fmt(ev.occurred_at)}</span>
                 <div className="min-w-0">
                   <p className="flex flex-wrap items-center gap-x-2">
-                    <span className="margin-note text-ink">{ev.event_type.replace(/_/g, " ")}</span>
+                    <span className="margin-note text-ink">
+                      {copy.eventTypes[ev.event_type as DecisionEventType]}
+                    </span>
                     {/* Backfilled long after the fact — DESIGN §4.1. */}
                     {backdated ? (
                       <span className="margin-note text-ink-soft">
-                        recorded {fmt(ev.recorded_at)}
+                        {copy.recorded(fmt(ev.recorded_at))}
                       </span>
                     ) : null}
                     {ev.actor_kind === "system" ? (
-                      <span className="margin-note text-ink-soft">by the system</span>
+                      <span className="margin-note text-ink-soft">{copy.bySystem}</span>
                     ) : null}
                     {isRetracted ? (
-                      <span className="margin-note text-ink-challenged">retracted</span>
+                      <span className="margin-note text-ink-challenged">{copy.retracted}</span>
                     ) : null}
                   </p>
                   {ev.body ? (
@@ -183,7 +199,7 @@ export default async function SharedDecisionPage({
       </section>
 
       <footer className="mt-12 border-t border-paper-line pt-4">
-        <p className="margin-note text-ink-soft">Recorded in dex · a ledger of decisions</p>
+        <p className="margin-note text-ink-soft">{copy.footer}</p>
       </footer>
     </main>
   );

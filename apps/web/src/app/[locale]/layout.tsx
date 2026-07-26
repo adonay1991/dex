@@ -3,7 +3,6 @@ import { Geist, JetBrains_Mono, Newsreader } from "next/font/google";
 import { notFound } from "next/navigation";
 import Script from "next/script";
 import { isLocale, LOCALES } from "@/i18n/config";
-import { getDictionary } from "@/i18n/get-dictionary";
 import { I18nProvider } from "@/i18n/provider";
 import "../globals.css";
 
@@ -48,7 +47,6 @@ export default async function RootLayout({
 }) {
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
-  const dict = await getDictionary(locale);
 
   return (
     <html
@@ -66,9 +64,7 @@ export default async function RootLayout({
         <Script id="dex-theme" strategy="beforeInteractive">
           {`try{var t=localStorage.getItem("dex-theme");if(t==="dark"||(!t&&matchMedia("(prefers-color-scheme: dark)").matches))document.documentElement.classList.add("dark")}catch(e){}`}
         </Script>
-        <I18nProvider locale={locale} dict={dict}>
-          {children}
-        </I18nProvider>
+        <I18nProvider locale={locale}>{children}</I18nProvider>
       </body>
     </html>
   );

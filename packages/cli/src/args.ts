@@ -1,3 +1,6 @@
+import type { Messages } from "./i18n/en";
+import { messages as enMessages } from "./i18n/en";
+
 // Hand-rolled flag parser (no dependencies by contract). Supports `--flag value`,
 // `--flag=value`, short aliases (`-p value`, `-p=value`), repeatable flags, `--` as a
 // positional terminator and `-` as a literal positional/value (stdin marker).
@@ -20,7 +23,16 @@ export type ParseResult =
 
 const NEGATIVE_NUMBER_RE = /^-\d/;
 
-export function parseArgs(argv: readonly string[], defs: FlagDefs): ParseResult {
+/**
+ * `t` is the language this run answers in. It defaults to English because the parser is
+ * also exercised on its own (unit tests, and any caller with no ctx in hand); every real
+ * invocation goes through `parseCommandArgs`, which passes the ctx dictionary.
+ */
+export function parseArgs(
+  argv: readonly string[],
+  defs: FlagDefs,
+  t: Messages = enMessages,
+): ParseResult {
   const aliases = new Map<string, string>();
   for (const [name, def] of Object.entries(defs)) {
     if (def.alias) aliases.set(def.alias, name);
@@ -53,7 +65,7 @@ export function parseArgs(argv: readonly string[], defs: FlagDefs): ParseResult 
     const name = long ? key : (aliases.get(key) ?? key);
     const def = defs[name];
 
-    if (!def) return { ok: false, error: `unknown flag: ${display}` };
+    if (!def) return { ok: false, error: t.args.unknownFlag(display) };
 
     if (def.type === "boolean") {
       if (inline === undefined) {
@@ -61,7 +73,7 @@ export function parseArgs(argv: readonly string[], defs: FlagDefs): ParseResult 
       } else if (inline === "true" || inline === "false") {
         values[name] = inline === "true";
       } else {
-        return { ok: false, error: `flag ${display} does not take a value` };
+        return { ok: false, error: t.args.noValueAllowed(display) };
       }
       continue;
     }
@@ -72,7 +84,7 @@ export function parseArgs(argv: readonly string[], defs: FlagDefs): ParseResult 
       const consumable =
         next !== undefined &&
         (next === "-" || !next.startsWith("-") || NEGATIVE_NUMBER_RE.test(next));
-      if (!consumable) return { ok: false, error: `flag ${display} requires a value` };
+      if (!consumable) return { ok: false, error: t.args.valueRequired(display) };
       value = next as string;
       index += 1;
     }

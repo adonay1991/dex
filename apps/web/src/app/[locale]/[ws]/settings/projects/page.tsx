@@ -1,6 +1,8 @@
 import { notFound, redirect } from "next/navigation";
 import { Link } from "@/components/link";
 import { SectionLabel } from "@/components/ui";
+import { isLocale } from "@/i18n/config";
+import { getDictionary } from "@/i18n/get-dictionary";
 import { createClient } from "@/lib/supabase/server";
 import { ProjectForm } from "./project-form";
 
@@ -13,8 +15,14 @@ interface ProjectRow {
   created_at: string;
 }
 
-export default async function ProjectsPage({ params }: { params: Promise<{ ws: string }> }) {
-  const { ws } = await params;
+export default async function ProjectsPage({
+  params,
+}: {
+  params: Promise<{ locale: string; ws: string }>;
+}) {
+  const { locale, ws } = await params;
+  if (!isLocale(locale)) notFound();
+  const { settings } = await getDictionary(locale);
   const supabase = await createClient();
 
   const {
@@ -59,7 +67,7 @@ export default async function ProjectsPage({ params }: { params: Promise<{ ws: s
   return (
     <div className="space-y-10">
       <section>
-        <SectionLabel>Projects in {workspace.name}</SectionLabel>
+        <SectionLabel>{settings.projects.heading(workspace.name)}</SectionLabel>
         <ul className="border-paper-line border-b">
           {projects.map((project) => (
             <li key={project.id}>
@@ -74,7 +82,9 @@ export default async function ProjectsPage({ params }: { params: Promise<{ ws: s
                     <span className="font-mono text-docket text-ink-soft">{project.slug}</span>
                     <span className="font-display text-base leading-snug">{project.name}</span>
                     {project.archived_at ? (
-                      <span className="margin-note text-ink-closed">archived</span>
+                      <span className="margin-note text-ink-closed">
+                        {settings.projects.archived}
+                      </span>
                     ) : null}
                   </span>
                   {project.description ? (
@@ -83,7 +93,7 @@ export default async function ProjectsPage({ params }: { params: Promise<{ ws: s
                     </span>
                   ) : null}
                   <span className="margin-note mt-0.5 block">
-                    {filed.get(project.id) ?? 0} on the record
+                    {settings.projects.filed(filed.get(project.id) ?? 0)}
                   </span>
                 </span>
               </Link>
@@ -94,16 +104,12 @@ export default async function ProjectsPage({ params }: { params: Promise<{ ws: s
 
       {isAdmin ? (
         <section>
-          <SectionLabel>Open another project</SectionLabel>
-          <p className="mb-4 max-w-xl text-sm text-ink-soft">
-            A project is the shelf a decision is filed on. Numbering is per workspace, so DEC-n
-            keeps running across every project here — splitting work into projects never restarts
-            the count.
-          </p>
+          <SectionLabel>{settings.projects.openHeading}</SectionLabel>
+          <p className="mb-4 max-w-xl text-sm text-ink-soft">{settings.projects.openIntro}</p>
           <ProjectForm workspaceSlug={workspace.slug} />
         </section>
       ) : (
-        <p className="text-sm text-ink-soft">Only an admin can open a project.</p>
+        <p className="text-sm text-ink-soft">{settings.projects.readerOnly}</p>
       )}
     </div>
   );

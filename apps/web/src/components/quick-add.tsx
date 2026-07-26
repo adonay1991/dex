@@ -1,12 +1,13 @@
 "use client";
 
 import { DECISION_TYPES } from "@dex/core";
-import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useActionState, useEffect, useRef, useState } from "react";
 import { type ActionState, createDecision } from "@/actions/decisions";
 import { CopyLink } from "@/components/copy-link";
+import { Link } from "@/components/link";
 import { buttonClass, fieldClass, fieldLabelClass, primaryButtonClass } from "@/components/ui";
+import { useDict } from "@/i18n/provider";
 
 // Capture-first (DESIGN §1/§6.4): one required field (title), everything else is later
 // curation. The permalink shown on success IS part of the gesture — you paste it in chat.
@@ -27,6 +28,7 @@ export function QuickAdd({
 }) {
   const [open, setOpen] = useState(false);
   const pathname = usePathname();
+  const dict = useDict();
 
   // The floating button is for pages with no capture of their own. Where one already
   // exists — the timeline's header CTA, the decision thread's composer — it only covers
@@ -76,7 +78,7 @@ export function QuickAdd({
         onClick={() => setOpen(true)}
         className="fixed right-5 bottom-5 z-40 rounded-[3px] bg-stamp px-4 py-2.5 text-sm font-medium text-paper shadow-lg transition-colors hover:bg-stamp-soft"
       >
-        Record a decision
+        {dict.common.recordADecision}
       </button>
     );
   }
@@ -109,6 +111,8 @@ function QuickAddPanel({
 }) {
   const [state, action, pending] = useActionState(createDecision, initial);
   const titleRef = useRef<HTMLInputElement>(null);
+  const dict = useDict();
+  const { quickAdd } = dict.shell;
 
   // The panel exists to be typed into; focusing on mount beats an autoFocus attribute
   // that would also steal focus on page load. Runs once — this component only exists
@@ -122,12 +126,12 @@ function QuickAddPanel({
   return (
     <div className="fixed right-5 bottom-5 z-40 flex max-h-[calc(100vh-2.5rem)] w-[26rem] max-w-[calc(100vw-2.5rem)] flex-col overflow-hidden rounded-[3px] border border-paper-line bg-paper shadow-2xl">
       <div className="flex shrink-0 items-center justify-between gap-3 border-b border-paper-line px-4 py-2.5">
-        <h2 className="font-display text-lg leading-none">Record a decision</h2>
+        <h2 className="font-display text-lg leading-none">{dict.common.recordADecision}</h2>
         <button
           type="button"
           onClick={onClose}
           className="text-sm text-ink-soft transition-colors hover:text-ink"
-          aria-label="Close"
+          aria-label={dict.common.close}
         >
           ✕
         </button>
@@ -137,14 +141,14 @@ function QuickAddPanel({
         {done ? (
           <div className="space-y-3 p-4">
             <p className="font-display text-base">
-              <span className="font-mono text-sm">{state.ref}</span> is on the record.
+              <span className="font-mono text-sm">{state.ref}</span> {quickAdd.filed}
             </p>
             {state.warning ? <p className="text-xs text-ink-challenged">{state.warning}</p> : null}
             <div className="flex flex-wrap items-center gap-2">
               {state.url ? <CopyLink url={state.url} className={buttonClass} /> : null}
               {state.path ? (
                 <Link href={state.path} prefetch={false} className={buttonClass}>
-                  Open
+                  {dict.common.open}
                 </Link>
               ) : null}
               <button
@@ -152,7 +156,7 @@ function QuickAddPanel({
                 onClick={onClose}
                 className="px-1.5 py-1.5 text-xs text-ink-soft transition-colors hover:text-ink"
               >
-                Close
+                {dict.common.close}
               </button>
             </div>
           </div>
@@ -161,7 +165,7 @@ function QuickAddPanel({
             <input type="hidden" name="ws" value={wsSlug} />
 
             <label className="block">
-              <span className={fieldLabelClass}>Title — the only required field</span>
+              <span className={fieldLabelClass}>{quickAdd.titleLabel}</span>
               <input
                 ref={titleRef}
                 name="title"
@@ -169,20 +173,20 @@ function QuickAddPanel({
                 minLength={3}
                 maxLength={200}
                 className={fieldClass}
-                placeholder="Restore same-campaign idempotency on lead ingest"
+                placeholder={quickAdd.titlePlaceholder}
               />
             </label>
 
             <div className="grid grid-cols-2 gap-3">
               <label className="block">
-                <span className={fieldLabelClass}>Project</span>
+                <span className={fieldLabelClass}>{quickAdd.project}</span>
                 <select
                   name="projectSlug"
                   required
                   defaultValue={defaultProject ?? projects[0]?.slug ?? ""}
                   className={fieldClass}
                 >
-                  {projects.length === 0 ? <option value="">No projects yet</option> : null}
+                  {projects.length === 0 ? <option value="">{quickAdd.noProjects}</option> : null}
                   {projects.map((project) => (
                     <option key={project.slug} value={project.slug}>
                       {project.name}
@@ -191,11 +195,11 @@ function QuickAddPanel({
                 </select>
               </label>
               <label className="block">
-                <span className={fieldLabelClass}>Type</span>
+                <span className={fieldLabelClass}>{quickAdd.type}</span>
                 <select name="decisionType" defaultValue="other" className={fieldClass}>
                   {DECISION_TYPES.map((type) => (
                     <option key={type} value={type}>
-                      {type}
+                      {dict.decisionTypes[type]}
                     </option>
                   ))}
                 </select>
@@ -203,12 +207,12 @@ function QuickAddPanel({
             </div>
 
             <label className="block">
-              <span className={fieldLabelClass}>What was decided</span>
+              <span className={fieldLabelClass}>{quickAdd.statement}</span>
               <textarea name="statement" rows={3} maxLength={2000} className={fieldClass} />
             </label>
 
             <label className="block">
-              <span className={fieldLabelClass}>Review by — required for a workaround</span>
+              <span className={fieldLabelClass}>{quickAdd.reviewBy}</span>
               <input type="date" name="reviewBy" className={fieldClass} />
             </label>
 
@@ -222,7 +226,7 @@ function QuickAddPanel({
                 disabled={pending}
                 className={primaryButtonClass}
               >
-                {pending ? "Filing…" : "File as decided"}
+                {pending ? quickAdd.filing : quickAdd.fileAsDecided}
               </button>
               <button
                 type="submit"
@@ -231,7 +235,7 @@ function QuickAddPanel({
                 disabled={pending}
                 className={buttonClass}
               >
-                Save as draft
+                {quickAdd.saveAsDraft}
               </button>
             </div>
           </form>

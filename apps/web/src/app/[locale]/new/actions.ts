@@ -2,20 +2,32 @@
 
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { getRequestDictionary } from "@/i18n/server";
 import { createClient } from "@/lib/supabase/server";
 
-const slugSchema = z
-  .string()
-  .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, { error: "lowercase letters, digits and dashes" })
-  .min(2)
-  .max(50);
+type Copy = Awaited<ReturnType<typeof getRequestDictionary>>["shell"]["newWorkspace"]["errors"];
 
-const createWorkspaceSchema = z.object({
-  workspaceSlug: slugSchema,
-  workspaceName: z.string().min(1).max(100),
-  projectSlug: slugSchema,
-  projectName: z.string().min(1).max(100),
-});
+/**
+ * Built per request rather than at module load: every one of these messages is read by a
+ * person filling in the form, so they come from the dictionary in the language the request
+ * is being read in. The length bounds carry their own message too — zod's defaults are
+ * English no matter what the page around them says.
+ */
+function createWorkspaceSchema(copy: Copy) {
+  const slug = z
+    .string()
+    .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, { error: copy.slugFormat })
+    .min(2, { error: copy.slugLength })
+    .max(50, { error: copy.slugLength });
+  const name = z.string().min(1, { error: copy.nameLength }).max(100, { error: copy.nameLength });
+
+  return z.object({
+    workspaceSlug: slug,
+    workspaceName: name,
+    projectSlug: slug,
+    projectName: name,
+  });
+}
 
 export interface CreateWorkspaceState {
   error?: string;
@@ -25,13 +37,14 @@ export async function createWorkspace(
   _prev: CreateWorkspaceState,
   formData: FormData,
 ): Promise<CreateWorkspaceState> {
-  const parsed = createWorkspaceSchema.safeParse({
+  const copy = (await getRequestDictionary()).shell.newWorkspace.errors;
+  const parsed = createWorkspaceSchema(copy).safeParse({
     workspaceSlug: formData.get("workspaceSlug"),
     workspaceName: formData.get("workspaceName"),
     projectSlug: formData.get("projectSlug"),
     projectName: formData.get("projectName"),
   });
-  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "invalid input" };
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? copy.invalidInput };
 
   const supabase = await createClient();
   const { data: workspaceId, error } = await supabase.rpc("create_workspace", {
@@ -40,7 +53,7 @@ export async function createWorkspace(
   });
   if (error) {
     return {
-      error: error.code === "23505" ? "that workspace slug is taken" : error.message,
+      error: error.code === "23505" ? copy.slugTaken : error.message,
     };
   }
 

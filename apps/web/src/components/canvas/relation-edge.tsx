@@ -7,6 +7,8 @@ import {
   getStraightPath,
 } from "@xyflow/react";
 import { RELATION_HAND } from "@/components/canvas/ink";
+import { useI18n } from "@/i18n/provider";
+import { relationLabel } from "@/lib/format";
 import type { CanvasEdgeData, Point } from "@/lib/graph";
 
 // An annotation between two cards. Lineage is ruled orthogonally, like a connector drawn
@@ -84,7 +86,9 @@ export function RelationEdge({
   data,
   selected,
 }: EdgeProps<RelationEdge>) {
-  const hand = RELATION_HAND[data?.relationType ?? "depends_on"];
+  const fmt = useI18n();
+  const relationType = data?.relationType ?? "depends_on";
+  const hand = RELATION_HAND[relationType];
   const waypoints = data?.points ?? [];
 
   const route: Point[] = [{ x: sourceX, y: sourceY }, ...waypoints, { x: targetX, y: targetY }];
@@ -154,7 +158,7 @@ export function RelationEdge({
             color: selected ? "var(--color-stamp)" : undefined,
           }}
         >
-          {hand.label}
+          {relationLabel(relationType, "outgoing", fmt)}
         </span>
       </EdgeLabelRenderer>
     </>

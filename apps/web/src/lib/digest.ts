@@ -1,5 +1,7 @@
 import "server-only";
 import { formatDecisionRef, isReviewOverdue, latestRevalidation } from "@dex/core";
+import { DEFAULT_LOCALE, isLocale, type Locale } from "@/i18n/config";
+import { getDictionary } from "@/i18n/get-dictionary";
 import { appUrl as appUrlOf } from "@/lib/app-url";
 import { type RetractableEvent, retractedEventIds } from "@/lib/decisions";
 import { EVENT_WITH_DECISION_BRIEF } from "@/lib/embeds";
@@ -23,6 +25,7 @@ function link(appUrl: string, ws: string, n: number, title: string): string {
 
 export interface WorkspaceDigest {
   markdown: string;
+  locale: Locale;
   counts: {
     overdue: number;
     challenged: number;
@@ -32,9 +35,43 @@ export interface WorkspaceDigest {
   };
 }
 
-export async function buildWorkspaceDigest(wsSlug: string): Promise<WorkspaceDigest | null> {
+/**
+ * The language the digest is written in.
+ *
+ * The digest is the one thing Dex writes that nobody asked for: a cron pushes it into a
+ * chat, so there is no URL to read the locale from and no reader whose cookie could
+ * answer. It is a property of the deployment — of which team's channel this message lands
+ * in — not of the data, so it lives in the environment and NOT in a column:
+ *
+ *   DEX_DIGEST_LOCALE_<SLUG>   per workspace, uppercase, `-` → `_` (DEX_DIGEST_LOCALE_ATLAX)
+ *   DEX_DIGEST_LOCALE          the deployment's default
+ *   DEFAULT_LOCALE             what the app itself defaults to
+ *
+ * Same shape as TEAMS_WEBHOOK_URL_<SLUG> below, and for the same reason: the channel and
+ * the language of a workspace are configured together, by whoever wires the webhook.
+ * An unrecognised value is ignored rather than obeyed — a typo must not blank the message.
+ */
+export function digestLocaleFor(wsSlug: string): Locale {
+  const key = `DEX_DIGEST_LOCALE_${wsSlug.toUpperCase().replace(/-/g, "_")}`;
+  const specific = process.env[key]?.trim();
+  if (isLocale(specific)) return specific;
+  const global = process.env.DEX_DIGEST_LOCALE?.trim();
+  if (isLocale(global)) return global;
+  return DEFAULT_LOCALE;
+}
+
+/**
+ * `locale` overrides the environment — that is what lets the cron endpoint accept a
+ * `?locale=` for a manual run, and what lets a test render both languages without
+ * touching process.env.
+ */
+export async function buildWorkspaceDigest(
+  wsSlug: string,
+  locale: Locale = digestLocaleFor(wsSlug),
+): Promise<WorkspaceDigest | null> {
   const db = createAdminClient();
   const base = appUrlOf();
+  const t = (await getDictionary(locale)).output.digest;
 
   const { data: ws } = await db
     .from("workspace")
@@ -126,7 +163,7 @@ export async function buildWorkspaceDigest(wsSlug: string): Promise<WorkspaceDig
     }
   }
 
-  const lines: string[] = [`## Dex digest — ${ws.name}`, ""];
+  const lines: string[] = [`## ${t.title(ws.name)}`, ""];
 
   const section = (
     header: string,
@@ -141,17 +178,17 @@ export async function buildWorkspaceDigest(wsSlug: string): Promise<WorkspaceDig
     lines.push("");
   };
 
-  section("⌛ Workarounds past review date", stillOverdue, (r) => `review was due ${r.review_by}`);
-  section("⚠ Challenged, awaiting resolution", challenged.data as DigestRow[]);
-  section("Drafts awaiting curation", drafts.data as DigestRow[]);
-  section("Decided this week", decidedWeek.data as DigestRow[]);
+  section(t.overdue, stillOverdue, (r) => t.overdueDue(r.review_by ?? ""));
+  section(t.challenged, challenged.data as DigestRow[]);
+  section(t.drafts, drafts.data as DigestRow[]);
+  section(t.decidedThisWeek, decidedWeek.data as DigestRow[]);
 
   const consequences = (consequencesWeek.data ?? [])
     .filter((r) => !retracted.has(r.id as string))
     .map((r) => r.decision as unknown as { number: number; title: string } | null)
     .filter((d): d is { number: number; title: string } => d !== null);
   if (consequences.length) {
-    lines.push("**▣ Consequences observed this week**");
+    lines.push(`**${t.consequences}**`);
     const seen = new Set<number>();
     for (const d of consequences) {
       if (seen.has(d.number)) continue;
@@ -170,10 +207,10 @@ export async function buildWorkspaceDigest(wsSlug: string): Promise<WorkspaceDig
   };
 
   if (!counts.overdue && !counts.challenged && !counts.drafts && !counts.decidedThisWeek) {
-    lines.push("_All clear: no overdue reviews, open challenges or pending drafts._");
+    lines.push(`_${t.allClear}_`);
   }
 
-  return { markdown: lines.join("\n"), counts };
+  return { markdown: lines.join("\n"), locale, counts };
 }
 
 /**

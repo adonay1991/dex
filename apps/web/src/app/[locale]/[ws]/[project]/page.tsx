@@ -22,6 +22,8 @@ import {
   SectionLabel,
   Stamp,
 } from "@/components/ui";
+import { isLocale } from "@/i18n/config";
+import { getDictionary } from "@/i18n/get-dictionary";
 import {
   DECISION_COLUMNS,
   type DecisionRow,
@@ -33,13 +35,15 @@ import {
   sanitizeSearch,
 } from "@/lib/decisions";
 import {
+  actorLabel,
   eventLabel,
+  type Fmt,
   marginDate,
-  RECENCY_BAND_LABEL,
   type RecencyBand,
   recencyBand,
+  recencyBandLabel,
   relativeAge,
-  STATUS_BADGE,
+  statusLabel,
 } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
 
@@ -76,6 +80,12 @@ interface TimelineSearchParams {
   q?: string | string[];
 }
 
+/** One option of a filter facet: the value that travels in the URL, and its word. */
+interface FilterOption {
+  value: string;
+  label: string;
+}
+
 function single(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value[0] : value;
 }
@@ -87,18 +97,9 @@ function pickEnum<T extends string>(
   return allowed.find((option) => option === value);
 }
 
-function plural(count: number, noun: string): string {
-  return `${count} ${noun}${count === 1 ? "" : "s"}`;
-}
-
+/** The event words are written lower case; the pulse line opens a sentence with one. */
 function sentenceCase(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
-}
-
-function pulseActor(event: PulseEvent, profiles: Map<string, string>): string {
-  if (event.actor_kind === "system") return "system";
-  if (event.actor_kind === "agent") return event.actor_agent ?? "agent";
-  return (event.actor_user_id ? profiles.get(event.actor_user_id) : undefined) ?? "unknown";
 }
 
 function buildHref(base: string, params: Record<string, string | undefined>): string {
@@ -112,20 +113,24 @@ function buildHref(base: string, params: Record<string, string | undefined>): st
 
 /**
  * One line of the archive bar: the facet name sits in the same margin as the dates below,
- * the options are read as words, and the one in force is underlined in stamp ink.
+ * the options are read as words, and the one in force is underlined in stamp ink. The
+ * words come from the dictionary; the values underneath them are the stored enum, which
+ * is what travels in the URL and never changes with the language.
  */
 function FilterLine({
   label,
   base,
   active,
   options,
+  allLabel,
   paramName,
   current,
 }: {
   label: string;
   base: string;
   active: string | undefined;
-  options: readonly string[];
+  options: readonly FilterOption[];
+  allLabel: string;
   paramName: "status" | "type";
   current: Record<string, string | undefined>;
 }) {
@@ -134,11 +139,11 @@ function FilterLine({
       <span className="margin-note pt-px">{label}</span>
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-xs">
         {[undefined, ...options].map((option) => {
-          const selected = active === option || (!active && option === undefined);
+          const selected = active === option?.value || (!active && option === undefined);
           return (
             <Link
-              key={option ?? "all"}
-              href={buildHref(base, { ...current, [paramName]: option })}
+              key={option?.value ?? "all"}
+              href={buildHref(base, { ...current, [paramName]: option?.value })}
               prefetch={false}
               aria-current={selected ? "true" : undefined}
               className={
@@ -147,7 +152,7 @@ function FilterLine({
                   : "text-ink-faint transition-colors hover:text-ink"
               }
             >
-              {option ? sentenceCase(option) : "All"}
+              {option ? option.label : allLabel}
             </Link>
           );
         })}
@@ -160,11 +165,19 @@ export default async function ProjectTimelinePage({
   params,
   searchParams,
 }: {
-  params: Promise<{ ws: string; project: string }>;
+  params: Promise<{ locale: string; ws: string; project: string }>;
   searchParams: Promise<TimelineSearchParams>;
 }) {
-  const [{ ws, project: projectSlug }, rawSearch] = await Promise.all([params, searchParams]);
-  const db = await createClient();
+  const [{ locale, ws, project: projectSlug }, rawSearch] = await Promise.all([
+    params,
+    searchParams,
+  ]);
+  if (!isLocale(locale)) notFound();
+
+  const [dict, db] = await Promise.all([getDictionary(locale), createClient()]);
+  // The pair every formatter takes: the locale writes the dates, the dictionary the words.
+  const fmt: Fmt = { locale, dict };
+  const t = dict.timeline;
 
   const workspace = await getWorkspaceBySlug(db, ws);
   if (!workspace) notFound();
@@ -261,31 +274,40 @@ export default async function ProjectTimelinePage({
         <div className="min-w-0">
           <h1 className="font-display text-3xl leading-tight tracking-tight">{project.name}</h1>
           <p className="mt-1 text-xs text-ink-soft">
-            {plural(totals.count ?? 0, "decision")} on the record ·{" "}
-            {plural(drafts.count ?? 0, "draft")}
-            {filtered ? ` · ${decisions.length} shown` : null}
+            {t.header.onTheRecord(totals.count ?? 0)} · {t.header.drafts(drafts.count ?? 0)}
+            {filtered ? ` · ${t.header.shown(decisions.length)}` : null}
           </p>
         </div>
-        <QuickAddTrigger className={primaryButtonClass}>Record a decision</QuickAddTrigger>
+        <QuickAddTrigger className={primaryButtonClass}>
+          {dict.common.recordADecision}
+        </QuickAddTrigger>
       </header>
 
       <section
-        aria-label="Filter the ledger"
+        aria-label={t.filters.aria}
         className="mb-9 space-y-2 border-paper-line border-y py-3"
       >
         <FilterLine
-          label="Status"
+          label={t.filters.status}
           base={base}
           active={status}
-          options={DECISION_STATUSES}
+          options={DECISION_STATUSES.map((option) => ({
+            value: option,
+            label: dict.status[option],
+          }))}
+          allLabel={t.filters.all}
           paramName="status"
           current={current}
         />
         <FilterLine
-          label="Kind"
+          label={t.filters.kind}
           base={base}
           active={type}
-          options={DECISION_TYPES}
+          options={DECISION_TYPES.map((option) => ({
+            value: option,
+            label: dict.decisionTypes[option],
+          }))}
+          allLabel={t.filters.all}
           paramName="type"
           current={current}
         />
@@ -296,7 +318,7 @@ export default async function ProjectTimelinePage({
           {status ? <input type="hidden" name="status" value={status} /> : null}
           {type ? <input type="hidden" name="type" value={type} /> : null}
           <label className="margin-note pt-1.5" htmlFor="ledger-search">
-            Find
+            {t.filters.find}
           </label>
           <div className="flex flex-wrap items-center gap-2">
             <input
@@ -304,15 +326,15 @@ export default async function ProjectTimelinePage({
               type="search"
               name="q"
               defaultValue={q}
-              placeholder="Search titles…"
+              placeholder={t.filters.searchPlaceholder}
               className={`${fieldClass} max-w-xs`}
             />
             <button type="submit" className={buttonClass}>
-              Search
+              {t.filters.search}
             </button>
             {filtered ? (
               <Link href={base} prefetch={false} className={buttonClass}>
-                Clear
+                {t.filters.clear}
               </Link>
             ) : null}
           </div>
@@ -328,29 +350,25 @@ export default async function ProjectTimelinePage({
       {entries.length === 0 ? (
         <div className="border-paper-line border-y border-dashed px-4 py-16 text-center">
           <p className="font-display text-ink-soft text-lg">
-            {filtered ? "No entry matches this filter." : "Nothing is on the record yet."}
+            {filtered ? t.empty.filteredTitle : t.empty.title}
           </p>
           <p className="mx-auto mt-2 max-w-sm text-ink-faint text-xs leading-relaxed">
-            {filtered
-              ? "Widen the filter, or search the whole workspace with ⌘K."
-              : "A title is enough to open an entry — the reasoning, the evidence and what happened next can be added as they arrive."}
+            {filtered ? t.empty.filteredHint : t.empty.hint}
           </p>
           <div className="mt-5 flex justify-center">
             {filtered ? (
               <Link href={base} prefetch={false} className={buttonClass}>
-                Clear filters
+                {t.empty.filteredAction}
               </Link>
             ) : (
-              <QuickAddTrigger className={primaryButtonClass}>
-                Record the first decision
-              </QuickAddTrigger>
+              <QuickAddTrigger className={primaryButtonClass}>{t.empty.action}</QuickAddTrigger>
             )}
           </div>
         </div>
       ) : (
         sections.map((section) => (
           <section key={section.band} className="mb-9 last:mb-0">
-            <SectionLabel>{RECENCY_BAND_LABEL[section.band]}</SectionLabel>
+            <SectionLabel>{recencyBandLabel(section.band, fmt)}</SectionLabel>
             <ul className="border-paper-line border-b">
               {section.entries.map(({ decision, activity, at }) => {
                 const last = activity?.last;
@@ -370,7 +388,7 @@ export default async function ProjectTimelinePage({
                         draft ? "border-dashed" : ""
                       }`}
                     >
-                      <span className="margin-note pt-1 tabular-nums">{marginDate(at)}</span>
+                      <span className="margin-note pt-1 tabular-nums">{marginDate(at, fmt)}</span>
                       <span className="block min-w-0">
                         <span className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
                           <Docket>{formatDecisionRef(decision.number)}</Docket>
@@ -379,7 +397,7 @@ export default async function ProjectTimelinePage({
                               status mark under it would say the same word twice. */}
                           {terminal ? (
                             <span className="ml-auto inline-block origin-right scale-90">
-                              <Stamp>{STATUS_BADGE[decision.status].label}</Stamp>
+                              <Stamp>{statusLabel(decision.status, fmt)}</Stamp>
                             </span>
                           ) : null}
                         </span>
@@ -399,17 +417,18 @@ export default async function ProjectTimelinePage({
                           )}
                           <span className="min-w-0 truncate">
                             {last
-                              ? `${sentenceCase(eventLabel(last.event_type))} · ${relativeAge(
+                              ? `${sentenceCase(eventLabel(last.event_type, fmt))} · ${relativeAge(
                                   last.occurred_at,
-                                )} · ${pulseActor(last, profiles)}`
-                              : `Opened ${relativeAge(decision.created_at)}`}
+                                  fmt,
+                                )} · ${actorLabel(last, profiles, fmt)}`
+                              : t.pulse.opened(relativeAge(decision.created_at, fmt))}
                           </span>
                           {overdue && decision.review_by ? (
                             <ReviewOverdueBadge reviewBy={decision.review_by} />
                           ) : null}
                           {activity && activity.count > 1 ? (
                             <span className="ml-auto hidden shrink-0 tabular-nums sm:inline">
-                              {activity.count} entries
+                              {t.pulse.entryCount(activity.count)}
                             </span>
                           ) : null}
                         </span>

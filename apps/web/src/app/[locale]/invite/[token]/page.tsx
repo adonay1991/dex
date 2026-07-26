@@ -1,11 +1,21 @@
+import { notFound } from "next/navigation";
 import { Link } from "@/components/link";
 import { buttonClass, primaryButtonClass } from "@/components/ui";
+import { isLocale } from "@/i18n/config";
+import { getDictionary } from "@/i18n/get-dictionary";
 import { createClient } from "@/lib/supabase/server";
 import { AcceptForm } from "./accept-form";
 import { lookupInvitation } from "./actions";
 
-export default async function InvitePage({ params }: { params: Promise<{ token: string }> }) {
-  const { token } = await params;
+export default async function InvitePage({
+  params,
+}: {
+  params: Promise<{ locale: string; token: string }>;
+}) {
+  const { locale, token } = await params;
+  if (!isLocale(locale)) notFound();
+  const dict = await getDictionary(locale);
+  const copy = dict.settings.invite;
   const supabase = await createClient();
   const {
     data: { user },
@@ -16,16 +26,13 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
       <main className="flex min-h-full items-center justify-center p-8">
         <div className="w-full max-w-sm space-y-4">
           <h1 className="font-display text-2xl tracking-tight">dex</h1>
-          <p className="text-sm text-ink-soft">
-            You need an account before you can join a workspace. Sign in (or create an account) and
-            then open this invitation link again.
-          </p>
+          <p className="text-sm text-ink-soft">{copy.needAccount}</p>
           <Link
             href={`/login?next=/invite/${encodeURIComponent(token)}`}
             prefetch={false}
             className={`${primaryButtonClass} px-3 py-2 text-sm`}
           >
-            Sign in
+            {dict.settings.login.signIn}
           </Link>
         </div>
       </main>
@@ -43,19 +50,15 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
         {invitation ? (
           <>
             <p className="text-sm text-ink-soft">
-              You were invited to <strong>{invitation.workspaceName}</strong> as{" "}
-              <span className="font-mono text-xs">{invitation.role}</span>.
+              {copy.invited(invitation.workspaceName, invitation.role)}
             </p>
-            <AcceptForm token={token} label={`Join ${invitation.workspaceName}`} />
+            <AcceptForm token={token} label={copy.join(invitation.workspaceName)} />
           </>
         ) : (
           <>
-            <p className="text-sm text-ink-soft">
-              This invitation link is not valid for {user.email} — it may have expired, been used
-              already, or been sent to a different address.
-            </p>
+            <p className="text-sm text-ink-soft">{copy.invalidFor(user.email ?? "")}</p>
             <Link href="/" prefetch={false} className={`${buttonClass} px-3 py-2 text-sm`}>
-              Go to dex
+              {copy.goToDex}
             </Link>
           </>
         )}

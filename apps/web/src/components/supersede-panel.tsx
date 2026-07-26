@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useActionState } from "react";
 import { type ActionState, supersedeDecision } from "@/actions/decisions";
 import {
@@ -9,6 +8,8 @@ import {
   secondaryButtonClass,
   summaryClass,
 } from "@/components/form-styles";
+import { Link } from "@/components/link";
+import { useDict } from "@/i18n/provider";
 
 // Superseding is three writes behind one gesture (relation + system event on the
 // predecessor + optionally the successor itself), so it goes through the RPC. It is the
@@ -18,29 +19,26 @@ const initial: ActionState = {};
 
 export function SupersedePanel({ decisionId }: { decisionId: string }) {
   const [state, action, pending] = useActionState(supersedeDecision, initial);
+  const t = useDict().record.supersede;
 
   return (
     <details>
-      <summary className={summaryClass}>Close this record as superseded</summary>
+      <summary className={summaryClass}>{t.summary}</summary>
       <form
         action={action}
         className="mt-3 space-y-2 rounded-[3px] border border-paper-line bg-paper-edge/60 p-4"
       >
         <input type="hidden" name="decisionId" value={decisionId} />
         <label className="block">
-          <span className={labelClass}>Existing successor</span>
+          <span className={labelClass}>{t.successor}</span>
           <input name="successorRef" placeholder="DEC-141" className={inputClass} />
         </label>
-        <p className="margin-note text-center">or</p>
+        <p className="margin-note text-center">{t.or}</p>
         <label className="block">
-          <span className={labelClass}>Title of the new decision</span>
-          <input
-            name="newTitle"
-            placeholder="Restore same-campaign idempotency"
-            className={inputClass}
-          />
+          <span className={labelClass}>{t.newTitle}</span>
+          <input name="newTitle" placeholder={t.newTitlePlaceholder} className={inputClass} />
         </label>
-        <input name="note" placeholder="Note (optional)" className={inputClass} />
+        <input name="note" placeholder={t.note} className={inputClass} />
 
         {state.error ? <p className="text-ink-challenged text-xs">{state.error}</p> : null}
         {state.ok && state.message ? (
@@ -52,14 +50,14 @@ export function SupersedePanel({ decisionId }: { decisionId: string }) {
                 prefetch={false}
                 className="text-stamp underline underline-offset-2"
               >
-                view
+                {t.view}
               </Link>
             ) : null}
           </p>
         ) : null}
 
         <button type="submit" disabled={pending} className={secondaryButtonClass}>
-          {pending ? "Stamping…" : "Mark superseded"}
+          {pending ? t.pending : t.submit}
         </button>
       </form>
     </details>

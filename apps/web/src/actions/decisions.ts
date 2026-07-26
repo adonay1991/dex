@@ -12,6 +12,8 @@ import {
 } from "@dex/core";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import type { Dictionary } from "@/i18n/dictionaries/en";
+import { getRequestDictionary } from "@/i18n/server";
 import { appUrl } from "@/lib/app-url";
 import { type Db, getProject, getWorkspaceBySlug } from "@/lib/decisions";
 import { createClient } from "@/lib/supabase/server";
@@ -20,6 +22,13 @@ import { createClient } from "@/lib/supabase/server";
 // JS with the caller's session → revalidatePath. Server-managed columns (number, status,
 // seq, recorded_at, actor_user_id, created_by) are never sent: triggers and column grants
 // own them, and sending them is a permission error.
+//
+// Everything these return is read by a human on a page that is already translated, so the
+// copy comes from the dictionary for the language of the request (i18n/server.ts) rather
+// than from literals here. What gets written to the database — the body of a system event,
+// the title of a meeting — is not copy and stays in one language; see record.actions.
+
+type ActionCopy = Dictionary["record"]["actions"];
 
 export interface ActionState {
   ok?: boolean;
@@ -66,15 +75,21 @@ function dateToInstant(date: string | undefined): string | undefined {
   return Number.isNaN(parsed.getTime()) ? undefined : parsed.toISOString();
 }
 
-function firstIssue(error: { issues: readonly { message: string }[] }): string {
-  return error.issues[0]?.message ?? "invalid input";
+// The issue text itself comes from the schemas in @dex/core, which are shared with the CLI
+// and are still English-only: `fallback` is the one part of it this app owns.
+function firstIssue(error: { issues: readonly { message: string }[] }, fallback: string): string {
+  return error.issues[0]?.message ?? fallback;
 }
 
-function friendly(error: PostgrestErrorLike | null | undefined, fallback: string): string {
+function friendly(
+  error: PostgrestErrorLike | null | undefined,
+  fallback: string,
+  t: ActionCopy["errors"],
+): string {
   if (!error) return fallback;
-  if (error.code === "42501") return "you need member access in this workspace";
+  if (error.code === "42501") return t.memberAccess;
   if (error.code === "23502" && error.message.includes("created_by")) {
-    return "the domain migration gives created_by no default — evidence, relations and external parties cannot be written from the client yet";
+    return t.createdByMigration;
   }
   return error.message;
 }
@@ -168,8 +183,9 @@ async function requireSession(db: Db): Promise<string | null> {
 // ---------------------------------------------------------------- create
 
 export async function createDecision(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  const t = (await getRequestDictionary()).record.actions;
   const wsSlug = text(formData, "ws");
-  if (!wsSlug) return { error: "workspace missing" };
+  if (!wsSlug) return { error: t.errors.workspaceMissing };
 
   const parsed = decisionCreateInputSchema.safeParse({
     title: text(formData, "title"),
@@ -184,17 +200,17 @@ export async function createDecision(_prev: ActionState, formData: FormData): Pr
     participants: commaList(formData, "participants").map((displayName) => ({ displayName })),
     links: lines(formData, "links"),
   });
-  if (!parsed.success) return { error: firstIssue(parsed.error) };
+  if (!parsed.success) return { error: firstIssue(parsed.error, t.errors.invalidInput) };
   const input = parsed.data;
-  if (!input.projectSlug) return { error: "pick a project" };
+  if (!input.projectSlug) return { error: t.errors.pickProject };
 
   const db = await createClient();
-  if (!(await requireSession(db))) return { error: "sign in to log decisions" };
+  if (!(await requireSession(db))) return { error: t.errors.signIn.create };
 
   const workspace = await getWorkspaceBySlug(db, wsSlug);
-  if (!workspace) return { error: "workspace not found" };
+  if (!workspace) return { error: t.errors.workspaceNotFound };
   const project = await getProject(db, workspace.id, input.projectSlug);
-  if (!project) return { error: `project "${input.projectSlug}" not found` };
+  if (!project) return { error: t.errors.projectNotFound(input.projectSlug) };
 
   const insert: Record<string, unknown> = {
     workspace_id: workspace.id,
@@ -210,7 +226,9 @@ export async function createDecision(_prev: ActionState, formData: FormData): Pr
 
   const { data, error } = await db.from("decision").insert(insert).select("id, number").single();
   const created = data as { id: string; number: number } | null;
-  if (error || !created) return { error: friendly(error, "could not create the decision") };
+  if (error || !created) {
+    return { error: friendly(error, t.errors.createDecision, t.errors) };
+  }
 
   const warnings: string[] = [];
 
@@ -224,7 +242,7 @@ export async function createDecision(_prev: ActionState, formData: FormData): Pr
   };
   if (input.occurredAt) eventInsert.occurred_at = input.occurredAt;
   const { error: eventError } = await db.from("decision_event").insert(eventInsert);
-  if (eventError) warnings.push(friendly(eventError, "the initial event was not recorded"));
+  if (eventError) warnings.push(friendly(eventError, t.warnings.initialEvent, t.errors));
 
   if (input.links.length > 0) {
     const { error: evidenceError } = await db
@@ -234,7 +252,7 @@ export async function createDecision(_prev: ActionState, formData: FormData): Pr
           evidenceInsertFor(raw, { workspace_id: workspace.id, decision_id: created.id }),
         ),
       );
-    if (evidenceError) warnings.push(friendly(evidenceError, "evidence was not attached"));
+    if (evidenceError) warnings.push(friendly(evidenceError, t.warnings.evidence, t.errors));
   }
 
   const participants = input.participants
@@ -252,7 +270,7 @@ export async function createDecision(_prev: ActionState, formData: FormData): Pr
   if (participants.length > 0) {
     const { error: participantError } = await db.from("decision_participant").insert(participants);
     if (participantError) {
-      warnings.push(friendly(participantError, "participants were not recorded"));
+      warnings.push(friendly(participantError, t.warnings.participants, t.errors));
     }
   }
 
@@ -272,8 +290,9 @@ export async function createDecision(_prev: ActionState, formData: FormData): Pr
 // ---------------------------------------------------------------- thread
 
 export async function appendEvent(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  const t = (await getRequestDictionary()).record.actions;
   const decisionId = text(formData, "decisionId");
-  if (!decisionId) return { error: "decision missing" };
+  if (!decisionId) return { error: t.errors.decisionMissing };
 
   const parsed = eventAppendInputSchema.safeParse({
     eventType: text(formData, "eventType"),
@@ -283,14 +302,14 @@ export async function appendEvent(_prev: ActionState, formData: FormData): Promi
     reviewBy: text(formData, "reviewBy"),
     links: lines(formData, "links"),
   });
-  if (!parsed.success) return { error: firstIssue(parsed.error) };
+  if (!parsed.success) return { error: firstIssue(parsed.error, t.errors.invalidInput) };
   const input = parsed.data;
 
   const db = await createClient();
-  if (!(await requireSession(db))) return { error: "sign in to append events" };
+  if (!(await requireSession(db))) return { error: t.errors.signIn.append };
 
   const ctx = await loadContext(db, decisionId);
-  if (!ctx) return { error: "decision not found" };
+  if (!ctx) return { error: t.errors.decisionNotFound };
 
   // "Extend" moves the review date and leaves the trace of having moved it.
   if (input.eventType === "review_extended" && input.reviewBy) {
@@ -298,7 +317,7 @@ export async function appendEvent(_prev: ActionState, formData: FormData): Promi
       .from("decision")
       .update({ review_by: input.reviewBy })
       .eq("id", decisionId);
-    if (error) return { error: friendly(error, "could not extend the review date") };
+    if (error) return { error: friendly(error, t.errors.extendReview, t.errors) };
   }
 
   const insert: Record<string, unknown> = {
@@ -314,7 +333,7 @@ export async function appendEvent(_prev: ActionState, formData: FormData): Promi
 
   const { data, error } = await db.from("decision_event").insert(insert).select("id").single();
   const event = data as { id: string } | null;
-  if (error || !event) return { error: friendly(error, "could not append the event") };
+  if (error || !event) return { error: friendly(error, t.errors.appendEvent, t.errors) };
 
   const warnings: string[] = [];
   if (input.links.length > 0) {
@@ -327,13 +346,13 @@ export async function appendEvent(_prev: ActionState, formData: FormData): Promi
         }),
       ),
     );
-    if (evidenceError) warnings.push(friendly(evidenceError, "evidence was not attached"));
+    if (evidenceError) warnings.push(friendly(evidenceError, t.warnings.evidence, t.errors));
   }
 
   revalidateDecision(ctx);
   return {
     ok: true,
-    message: "Event added.",
+    message: t.done.eventAdded,
     warning: warnings.length > 0 ? warnings.join(" · ") : undefined,
   };
 }
@@ -341,26 +360,27 @@ export async function appendEvent(_prev: ActionState, formData: FormData): Promi
 // ---------------------------------------------------------------- evidence
 
 export async function attachEvidence(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  const t = (await getRequestDictionary()).record.actions;
   const decisionId = text(formData, "decisionId");
   const raw = text(formData, "evidence");
-  if (!decisionId) return { error: "decision missing" };
-  if (!raw) return { error: "paste a reference or an excerpt" };
+  if (!decisionId) return { error: t.errors.decisionMissing };
+  if (!raw) return { error: t.errors.evidenceMissing };
 
   const db = await createClient();
-  if (!(await requireSession(db))) return { error: "sign in to attach evidence" };
+  if (!(await requireSession(db))) return { error: t.errors.signIn.evidence };
 
   const ctx = await loadContext(db, decisionId);
-  if (!ctx) return { error: "decision not found" };
+  if (!ctx) return { error: t.errors.decisionNotFound };
 
   const eventId = text(formData, "eventId");
   const base: EvidenceBase = { workspace_id: ctx.workspaceId, decision_id: decisionId };
   if (eventId) base.event_id = eventId;
 
   const { error } = await db.from("evidence").insert(evidenceInsertFor(raw, base));
-  if (error) return { error: friendly(error, "could not attach the evidence") };
+  if (error) return { error: friendly(error, t.errors.attachEvidence, t.errors) };
 
   revalidateDecision(ctx);
-  return { ok: true, message: "Evidence attached." };
+  return { ok: true, message: t.done.evidenceAttached };
 }
 
 // ---------------------------------------------------------------- header
@@ -369,8 +389,9 @@ export async function updateDecisionHeader(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
+  const t = (await getRequestDictionary()).record.actions;
   const decisionId = text(formData, "decisionId");
-  if (!decisionId) return { error: "decision missing" };
+  if (!decisionId) return { error: t.errors.decisionMissing };
 
   // The create schema already carries the header contract (lengths + the workaround
   // rule "temporary debt needs a review date"); only its header fields are used here.
@@ -382,14 +403,14 @@ export async function updateDecisionHeader(
     reviewBy: text(formData, "reviewBy"),
     tags: commaList(formData, "tags"),
   });
-  if (!parsed.success) return { error: firstIssue(parsed.error) };
+  if (!parsed.success) return { error: firstIssue(parsed.error, t.errors.invalidInput) };
   const input = parsed.data;
 
   const db = await createClient();
-  if (!(await requireSession(db))) return { error: "sign in to edit this decision" };
+  if (!(await requireSession(db))) return { error: t.errors.signIn.edit };
 
   const ctx = await loadContext(db, decisionId);
-  if (!ctx) return { error: "decision not found" };
+  if (!ctx) return { error: t.errors.decisionNotFound };
 
   const { error } = await db
     .from("decision")
@@ -402,9 +423,10 @@ export async function updateDecisionHeader(
       review_by: input.reviewBy ?? null,
     })
     .eq("id", decisionId);
-  if (error) return { error: friendly(error, "could not save the header") };
+  if (error) return { error: friendly(error, t.errors.saveHeader, t.errors) };
 
-  // Append-only is not negotiable, not even for the header (DESIGN §4.3).
+  // Append-only is not negotiable, not even for the header (DESIGN §4.3). The body is
+  // stored, not shown from the dictionary: it is the same fact for every reader.
   const { error: eventError } = await db.from("decision_event").insert({
     decision_id: decisionId,
     workspace_id: ctx.workspaceId,
@@ -416,8 +438,8 @@ export async function updateDecisionHeader(
   revalidateDecision(ctx);
   return {
     ok: true,
-    message: "Header saved.",
-    warning: eventError ? friendly(eventError, "the clarification was not recorded") : undefined,
+    message: t.done.headerSaved,
+    warning: eventError ? friendly(eventError, t.warnings.clarification, t.errors) : undefined,
   };
 }
 
@@ -426,22 +448,23 @@ export async function updateDecisionHeader(
 const relationTypeSchema = z.enum(["depends_on", "conflicts_with", "reinstates"]);
 
 export async function addRelation(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  const t = (await getRequestDictionary()).record.actions;
   const decisionId = text(formData, "decisionId");
-  if (!decisionId) return { error: "decision missing" };
+  if (!decisionId) return { error: t.errors.decisionMissing };
 
   const parsedType = relationTypeSchema.safeParse(text(formData, "relationType"));
   if (!parsedType.success) {
-    return { error: "pick depends on, conflicts with or reinstates" };
+    return { error: t.errors.relationType };
   }
 
   const targetNumber = parseDecisionRef(text(formData, "targetRef") ?? "");
-  if (targetNumber === null) return { error: "target must be a decision ref like DEC-141" };
+  if (targetNumber === null) return { error: t.errors.relationTarget };
 
   const db = await createClient();
-  if (!(await requireSession(db))) return { error: "sign in to relate decisions" };
+  if (!(await requireSession(db))) return { error: t.errors.signIn.relate };
 
   const ctx = await loadContext(db, decisionId);
-  if (!ctx) return { error: "decision not found" };
+  if (!ctx) return { error: t.errors.decisionNotFound };
 
   const { data } = await db
     .from("decision")
@@ -450,8 +473,8 @@ export async function addRelation(_prev: ActionState, formData: FormData): Promi
     .eq("number", targetNumber)
     .maybeSingle();
   const target = data as { id: string; number: number } | null;
-  if (!target) return { error: `${formatDecisionRef(targetNumber)} is not in this workspace` };
-  if (target.id === decisionId) return { error: "a decision cannot relate to itself" };
+  if (!target) return { error: t.errors.notInWorkspace(formatDecisionRef(targetNumber)) };
+  if (target.id === decisionId) return { error: t.errors.selfRelation };
 
   // `conflicts_with` is symmetric and stored normalized (CHECK from < to); the other two
   // are directed and read "this decision <relation> the target".
@@ -472,12 +495,12 @@ export async function addRelation(_prev: ActionState, formData: FormData): Promi
 
   const { error } = await db.from("decision_relation").insert(insert);
   if (error) {
-    if (error.code === "23505") return { error: "that relation already exists" };
-    return { error: friendly(error, "could not add the relation") };
+    if (error.code === "23505") return { error: t.errors.relationExists };
+    return { error: friendly(error, t.errors.addRelation, t.errors) };
   }
 
   revalidateDecision(ctx);
-  return { ok: true, message: `Related to ${formatDecisionRef(target.number)}.` };
+  return { ok: true, message: t.done.relatedTo(formatDecisionRef(target.number)) };
 }
 
 // ---------------------------------------------------------------- supersede
@@ -486,27 +509,28 @@ export async function supersedeDecision(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
+  const t = (await getRequestDictionary()).record.actions;
   const decisionId = text(formData, "decisionId");
-  if (!decisionId) return { error: "decision missing" };
+  if (!decisionId) return { error: t.errors.decisionMissing };
 
   const successorRef = text(formData, "successorRef");
   const newTitle = text(formData, "newTitle");
   const note = text(formData, "note");
   if (!successorRef && !newTitle) {
-    return { error: "give an existing ref (DEC-141) or a title for the new decision" };
+    return { error: t.errors.supersedeTarget };
   }
 
   const db = await createClient();
-  if (!(await requireSession(db))) return { error: "sign in to supersede decisions" };
+  if (!(await requireSession(db))) return { error: t.errors.signIn.supersede };
 
   const ctx = await loadContext(db, decisionId);
-  if (!ctx) return { error: "decision not found" };
+  if (!ctx) return { error: t.errors.decisionNotFound };
 
   let successor: { id: string; number: number } | null = null;
 
   if (successorRef) {
     const successorNumber = parseDecisionRef(successorRef);
-    if (successorNumber === null) return { error: "the successor ref must look like DEC-141" };
+    if (successorNumber === null) return { error: t.errors.successorRef };
     const { data } = await db
       .from("decision")
       .select("id, number")
@@ -515,9 +539,9 @@ export async function supersedeDecision(
       .maybeSingle();
     successor = data as { id: string; number: number } | null;
     if (!successor) {
-      return { error: `${formatDecisionRef(successorNumber)} is not in this workspace` };
+      return { error: t.errors.notInWorkspace(formatDecisionRef(successorNumber)) };
     }
-    if (successor.id === decisionId) return { error: "a decision cannot supersede itself" };
+    if (successor.id === decisionId) return { error: t.errors.selfSupersede };
   } else if (newTitle) {
     // A workaround would need its own review date, which this form does not ask for.
     const inheritedType: DecisionType =
@@ -534,8 +558,12 @@ export async function supersedeDecision(
       .select("id, number")
       .single();
     successor = data as { id: string; number: number } | null;
-    if (error || !successor) return { error: friendly(error, "could not create the successor") };
+    if (error || !successor) {
+      return { error: friendly(error, t.errors.createSuccessor, t.errors) };
+    }
 
+    // The note is the author's own words when there is one; the fallback is stored, so it
+    // stays in one language like every other system body.
     const { error: eventError } = await db.from("decision_event").insert({
       decision_id: successor.id,
       workspace_id: ctx.workspaceId,
@@ -543,10 +571,12 @@ export async function supersedeDecision(
       body: note ?? `Supersedes ${formatDecisionRef(ctx.number)}.`,
       actor_kind: "user",
     });
-    if (eventError) return { error: friendly(eventError, "the successor was left as a draft") };
+    if (eventError) {
+      return { error: friendly(eventError, t.errors.successorLeftDraft, t.errors) };
+    }
   }
 
-  if (!successor) return { error: "no successor resolved" };
+  if (!successor) return { error: t.errors.noSuccessor };
 
   // One RPC, one transaction: relation + the system `superseded` event on the predecessor.
   const { error } = await db.rpc("supersede_decision", {
@@ -554,7 +584,7 @@ export async function supersedeDecision(
     p_predecessor: decisionId,
     p_note: note ?? null,
   });
-  if (error) return { error: friendly(error, "could not supersede the decision") };
+  if (error) return { error: friendly(error, t.errors.supersede, t.errors) };
 
   revalidateDecision(ctx);
   const path = ctx.wsSlug ? decisionPath(ctx.wsSlug, successor.number) : undefined;
@@ -562,7 +592,7 @@ export async function supersedeDecision(
 
   return {
     ok: true,
-    message: `Superseded by ${formatDecisionRef(successor.number)}.`,
+    message: t.done.supersededBy(formatDecisionRef(successor.number)),
     ref: formatDecisionRef(successor.number),
     path,
     url: path ? absoluteUrl(path) : undefined,

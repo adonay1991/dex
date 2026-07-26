@@ -3,6 +3,8 @@ import { notFound } from "next/navigation";
 import { revokeShareLink } from "@/actions/share";
 import { Link } from "@/components/link";
 import { Docket, SectionLabel } from "@/components/ui";
+import { isLocale } from "@/i18n/config";
+import { getDictionary } from "@/i18n/get-dictionary";
 import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -17,8 +19,14 @@ function fmt(iso: string): string {
   return new Date(iso).toISOString().slice(0, 10);
 }
 
-export default async function SharesPage({ params }: { params: Promise<{ ws: string }> }) {
-  const { ws } = await params;
+export default async function SharesPage({
+  params,
+}: {
+  params: Promise<{ locale: string; ws: string }>;
+}) {
+  const { locale, ws } = await params;
+  if (!isLocale(locale)) notFound();
+  const copy = (await getDictionary(locale)).settings.shareLinks;
   const supabase = await createClient();
 
   const { data: workspace } = await supabase
@@ -41,32 +49,27 @@ export default async function SharesPage({ params }: { params: Promise<{ ws: str
 
   return (
     <section>
-      <SectionLabel>Share links</SectionLabel>
-      <p className="mb-6 max-w-xl text-sm text-ink-soft">
-        Read-only links to a single decision, for people without an account. Revoking one takes
-        effect immediately.
-      </p>
+      <SectionLabel>{copy.heading}</SectionLabel>
+      <p className="mb-6 max-w-xl text-sm text-ink-soft">{copy.intro}</p>
 
       {rows.length === 0 ? (
-        <p className="font-display text-ink-soft">
-          No share links yet. Create one from a decision’s “Share externally” panel.
-        </p>
+        <p className="font-display text-ink-soft">{copy.empty}</p>
       ) : (
         <ul>
           {rows.map((link) => {
             const decision = link.decision as unknown as { number: number; title: string } | null;
             const expired = Date.parse(link.expires_at) < now;
             const state = link.revoked_at
-              ? { mark: "◌", label: "Revoked", ink: "text-ink-closed" }
+              ? { mark: "◌", label: copy.stateRevoked, ink: "text-ink-closed" }
               : expired
-                ? { mark: "◌", label: "Expired", ink: "text-ink-closed" }
-                : { mark: "●", label: "Active", ink: "text-ink-decided" };
+                ? { mark: "◌", label: copy.stateExpired, ink: "text-ink-closed" }
+                : { mark: "●", label: copy.stateActive, ink: "text-ink-decided" };
             return (
               <li key={link.id} className="ledger-row">
                 <div className="flex flex-wrap items-baseline gap-x-2 sm:flex-col sm:gap-0.5">
                   <Docket>{link.token_prefix}…</Docket>
                   <span className="margin-note text-ink-soft whitespace-nowrap">
-                    issued {fmt(link.created_at)}
+                    {copy.issued(fmt(link.created_at))}
                   </span>
                 </div>
 
@@ -84,15 +87,15 @@ export default async function SharesPage({ params }: { params: Promise<{ ws: str
                         {decision.title}
                       </Link>
                     ) : (
-                      <p className="font-display text-ink-soft">(decision deleted)</p>
+                      <p className="font-display text-ink-soft">{copy.decisionDeleted}</p>
                     )}
                     <p className={`mt-1 text-xs ${state.ink}`}>
                       <span aria-hidden="true">{state.mark}</span> {state.label}
                       <span className="text-ink-soft">
                         {" · "}
                         {expired
-                          ? `expired ${fmt(link.expires_at)}`
-                          : `expires ${fmt(link.expires_at)}`}
+                          ? copy.expired(fmt(link.expires_at))
+                          : copy.expires(fmt(link.expires_at))}
                       </span>
                     </p>
                   </div>
@@ -100,7 +103,7 @@ export default async function SharesPage({ params }: { params: Promise<{ ws: str
                     <form action={revokeShareLink}>
                       <input type="hidden" name="shareId" value={link.id} />
                       <button type="submit" className={revokeButtonClass}>
-                        Revoke
+                        {copy.revoke}
                       </button>
                     </form>
                   )}

@@ -15,13 +15,15 @@ import { RelationsList } from "@/components/canvas/relations-list";
 import type { RecordSummary } from "@/components/canvas/types";
 import { Link } from "@/components/link";
 import { buttonClass } from "@/components/ui";
+import { isLocale } from "@/i18n/config";
+import { getDictionary } from "@/i18n/get-dictionary";
 import {
   getWorkspaceBySlug,
   latestEvent,
   RELATION_COLUMNS,
   type RelationRow,
 } from "@/lib/decisions";
-import { eventLabel, relationLabel, relativeAge } from "@/lib/format";
+import { eventLabel, type Fmt, relationLabel, relativeAge } from "@/lib/format";
 import { buildCanvas, filterDecisions, type GraphDecision } from "@/lib/graph";
 import { createClient } from "@/lib/supabase/server";
 
@@ -78,10 +80,15 @@ export default async function CanvasPage({
   params,
   searchParams,
 }: {
-  params: Promise<{ ws: string }>;
+  params: Promise<{ locale: string; ws: string }>;
   searchParams: Promise<CanvasSearchParams>;
 }) {
-  const [{ ws }, rawSearch] = await Promise.all([params, searchParams]);
+  const [{ locale, ws }, rawSearch] = await Promise.all([params, searchParams]);
+  if (!isLocale(locale)) notFound();
+  // The same `{ locale, dict }` pair `useI18n()` hands a client component, built here from
+  // the URL so the server renders the page in the language it was asked for.
+  const fmt: Fmt = { locale, dict: await getDictionary(locale) };
+  const t = fmt.dict.canvas;
   const db = await createClient();
 
   const workspace = await getWorkspaceBySlug(db, ws);
@@ -188,7 +195,10 @@ export default async function CanvasPage({
     for (const [decisionId, events] of grouped) {
       const last = latestEvent(events);
       if (last)
-        pulse.set(decisionId, `${eventLabel(last.event_type)} · ${relativeAge(last.occurred_at)}`);
+        pulse.set(
+          decisionId,
+          `${eventLabel(last.event_type, fmt)} · ${relativeAge(last.occurred_at, fmt)}`,
+        );
     }
   }
 
@@ -203,11 +213,11 @@ export default async function CanvasPage({
   };
   for (const edge of graph.edges) {
     push(edge.source, {
-      text: `${edge.data.label} ${formatDecisionRef(edge.data.toNumber)}`,
+      text: `${relationLabel(edge.data.relationType, "outgoing", fmt)} ${formatDecisionRef(edge.data.toNumber)}`,
       href: decisionPath(ws, edge.data.toNumber),
     });
     push(edge.target, {
-      text: `${relationLabel(edge.data.relationType, "incoming")} ${formatDecisionRef(edge.data.fromNumber)}`,
+      text: `${relationLabel(edge.data.relationType, "incoming", fmt)} ${formatDecisionRef(edge.data.fromNumber)}`,
       href: decisionPath(ws, edge.data.fromNumber),
     });
   }
@@ -246,24 +256,22 @@ export default async function CanvasPage({
       <header className="mb-6 flex flex-wrap items-baseline justify-between gap-3">
         <div>
           <p className="margin-note">
-            {graph.nodes.length} {graph.nodes.length === 1 ? "record" : "records"} ·{" "}
-            {graph.edges.length} {graph.edges.length === 1 ? "relation" : "relations"}
-            {graph.hiddenUnlinked > 0 ? ` · ${graph.hiddenUnlinked} unlinked hidden` : ""}
-            {allDecisions.length >= DECISION_LIMIT
-              ? ` · showing the most recent ${DECISION_LIMIT} decisions`
-              : ""}
-            {allRelations.length >= RELATION_LIMIT
-              ? ` · showing the first ${RELATION_LIMIT} relations`
-              : ""}
+            {[
+              t.counts.records(graph.nodes.length),
+              t.counts.relations(graph.edges.length),
+              graph.hiddenUnlinked > 0 ? t.counts.hiddenUnlinked(graph.hiddenUnlinked) : null,
+              allDecisions.length >= DECISION_LIMIT ? t.counts.decisionCap(DECISION_LIMIT) : null,
+              allRelations.length >= RELATION_LIMIT ? t.counts.relationCap(RELATION_LIMIT) : null,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
           </p>
-          <h1 className="mt-1 font-display text-3xl leading-tight tracking-tight">Canvas</h1>
-          <p className="mt-2 text-sm text-ink-soft">
-            How the records in this archive point at each other.
-          </p>
+          <h1 className="mt-1 font-display text-3xl leading-tight tracking-tight">{t.title}</h1>
+          <p className="mt-2 text-sm text-ink-soft">{t.intro}</p>
         </div>
         {firstProject ? (
           <Link href={`/${ws}/${firstProject.slug}`} prefetch={false} className={buttonClass}>
-            ← Back to the timeline
+            ← {t.backToTimeline}
           </Link>
         ) : null}
       </header>
@@ -274,31 +282,29 @@ export default async function CanvasPage({
         projects={projects.map((entry) => ({ slug: entry.slug, name: entry.name }))}
         focusRef={focusDecision ? formatDecisionRef(focusDecision.number) : null}
         focusMissing={focusMissing}
+        fmt={fmt}
       />
 
       {allDecisions.length === 0 ? (
-        <Empty title="Nothing has been logged in this workspace yet.">
-          <p>The canvas draws what the records say about each other. Record a decision first.</p>
+        <Empty title={t.empty.nothingLogged}>
+          <p>{t.empty.nothingLoggedBody}</p>
         </Empty>
       ) : allRelations.length === 0 ? (
-        <Empty title="No relations have been recorded yet.">
-          <p className="mx-auto max-w-md">
-            A relation is recorded from a decision: open a record and use the Relations rail to
-            state that it supersedes, depends on, conflicts with or reinstates another one.
-          </p>
+        <Empty title={t.empty.noRelations}>
+          <p className="mx-auto max-w-md">{t.empty.noRelationsBody}</p>
           {firstProject ? (
             <p className="mt-4">
               <Link href={`/${ws}/${firstProject.slug}`} prefetch={false} className={buttonClass}>
-                Open the timeline
+                {t.openTimeline}
               </Link>
             </p>
           ) : null}
         </Empty>
       ) : graph.nodes.length === 0 ? (
-        <Empty title="Nothing on the table under these filters.">
+        <Empty title={t.empty.noMatch}>
           <p>
             <Link href={base} prefetch={false} className={buttonClass}>
-              Clear filters
+              {t.empty.clearFilters}
             </Link>
           </p>
         </Empty>
@@ -311,15 +317,13 @@ export default async function CanvasPage({
             records={records}
           />
           {/* No annotations drawn, no key to read. */}
-          {graph.edges.length > 0 ? <CanvasLegend /> : null}
+          {graph.edges.length > 0 ? <CanvasLegend fmt={fmt} /> : null}
           {graph.edges.length === 0 ? (
             <p className="mt-3 text-sm text-ink-soft">
-              {filtered
-                ? "These records carry no relation between them within this scope."
-                : "No relations to draw between these records."}
+              {filtered ? t.noRelationsInScope : t.noRelationsToDraw}
             </p>
           ) : null}
-          <RelationsList ws={ws} edges={graph.edges} records={records} />
+          <RelationsList ws={ws} edges={graph.edges} records={records} fmt={fmt} />
         </>
       )}
     </div>

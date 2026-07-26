@@ -2,6 +2,7 @@ import { formatDecisionRef } from "@dex/core";
 import { Handle, type Node, type NodeProps, Position } from "@xyflow/react";
 import { STATUS_INK, TERMINAL_STAMP } from "@/components/canvas/ink";
 import { Docket, Stamp, StatusMark, TypeLabel } from "@/components/ui";
+import { useDict } from "@/i18n/provider";
 import { type CanvasNodeData, NODE_HEIGHT, NODE_WIDTH } from "@/lib/graph";
 
 // A node is a file card, not a box in a diagram: docket in the margin, the statement set
@@ -33,8 +34,11 @@ const HANDLE_STYLE: React.CSSProperties = {
 };
 
 export function RecordNode({ data, selected }: NodeProps<RecordNode>) {
+  const dict = useDict();
   const ink = STATUS_INK[data.status];
-  const stamp = TERMINAL_STAMP[data.status];
+  // ink.ts says WHETHER a status gets a stamp; the word pressed into it is the status word
+  // the whole archive uses, so the card and the badge beside it can never say it differently.
+  const stamp = TERMINAL_STAMP[data.status] ? dict.status[data.status] : null;
 
   const border = data.focused
     ? "border-stamp"
@@ -98,7 +102,7 @@ export function RecordNode({ data, selected }: NodeProps<RecordNode>) {
           <StatusMark status={data.status} />
           {data.degree > 0 ? (
             <span className="margin-note text-ink-faint">
-              {data.degree === 1 ? "1 link" : `${data.degree} links`}
+              {dict.canvas.node.links(data.degree)}
             </span>
           ) : null}
         </div>

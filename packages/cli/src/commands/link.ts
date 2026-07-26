@@ -21,33 +21,29 @@ export async function runLink(ctx: Ctx): Promise<number> {
   if (flagBool(values, "help")) return emitHelp(ctx, "link");
 
   const target = positionals[0];
-  if (!target) throw usageError("missing decision ref — dex link DEC-42 PR#470");
+  if (!target) throw usageError(ctx.t.link.missingRef);
 
   const rawRefs = positionals.slice(1);
   const excerptFlag = flagString(values, "excerpt");
   if (rawRefs.length === 0 && excerptFlag === undefined) {
-    throw usageError("nothing to link — pass evidence refs and/or --excerpt");
+    throw usageError(ctx.t.link.nothingToLink);
   }
 
   // Client-side validation: the server parses the ref too, but failing here keeps a
   // typo from silently becoming a `url` evidence row.
   const invalid = rawRefs.filter((ref) => parseEvidenceRef(ref) === null);
   if (invalid.length > 0) {
-    throw usageError(
-      `unrecognized evidence: ${invalid.map((ref) => `"${ref}"`).join(", ")} — expected PR#470, ` +
-        "a github/ADO URL, a commit SHA, AB#1234, meeting:YYYY-MM-DD, or any https:// URL " +
-        "(use --excerpt for free text)",
-    );
+    throw usageError(ctx.t.link.unrecognized(invalid.map((ref) => `"${ref}"`).join(", ")));
   }
 
   let excerpt: string | undefined;
   if (excerptFlag !== undefined) {
     if (excerptFlag === "-") {
       if (ctx.stdinIsTty) {
-        throw usageError("--excerpt - reads stdin, but nothing is piped in");
+        throw usageError(ctx.t.link.excerptNeedsStdin);
       }
       excerpt = (await ctx.readStdin()).trim();
-      if (excerpt === "") throw usageError("--excerpt - got empty stdin");
+      if (excerpt === "") throw usageError(ctx.t.link.excerptEmptyStdin);
     } else {
       excerpt = excerptFlag;
     }
@@ -63,7 +59,7 @@ export async function runLink(ctx: Ctx): Promise<number> {
           project: flagString(values, "project"),
         })
       ).workspace;
-  const decision = await resolveDecision(client, target, workspace);
+  const decision = await resolveDecision(ctx.t, client, target, workspace);
   const keyOverride = flagString(values, "idempotency-key");
 
   const created: CreatedEvidence[] = [];
@@ -91,11 +87,14 @@ export async function runLink(ctx: Ctx): Promise<number> {
     return EXIT.OK;
   }
 
-  const noun = created.length === 1 ? "item" : "items";
-  ctx.out(`Linked ${created.length} evidence ${noun} to ${decision.ref}`);
+  // The whole sentence is one entry: Spanish agrees the participle with the noun
+  // ("Adjuntada 1 prueba" / "Adjuntadas 3 pruebas"), which no English plural suffix
+  // can express.
+  ctx.out(ctx.t.link.linked(created.length, decision.ref));
   for (const item of created) {
     const label = item.externalRef ?? item.url ?? "";
-    ctx.out(`  ${(item.kind ?? "evidence").padEnd(13)} ${truncate(label, 72)}`.trimEnd());
+    const kind = item.kind ?? ctx.t.link.evidenceFallbackKind;
+    ctx.out(`  ${kind.padEnd(13)} ${truncate(label, 72)}`.trimEnd());
   }
   return EXIT.OK;
 }

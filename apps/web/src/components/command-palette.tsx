@@ -1,13 +1,15 @@
 "use client";
 
+import type { DecisionStatus } from "@dex/core";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { useDict } from "@/i18n/provider";
 
 interface Result {
   id: string;
   ref: string;
   title: string;
-  status: string;
+  status: DecisionStatus;
   decisionType: string;
   via: string | null;
   href: string;
@@ -20,6 +22,8 @@ interface Command {
 
 /** ⌘K: "where is that thing about X?" across decisions, events and evidence. */
 export function CommandPalette({ ws, commands }: { ws: string; commands: Command[] }) {
+  const dict = useDict();
+  const { palette } = dict.shell;
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
@@ -95,7 +99,7 @@ export function CommandPalette({ ws, commands }: { ws: string; commands: Command
         key: r.id,
         docket: r.ref,
         label: r.title,
-        hint: r.via ? `evidence · ${r.via}` : r.status,
+        hint: r.via ? palette.foundVia(r.via) : dict.status[r.status],
         href: r.href,
       })),
     ];
@@ -116,7 +120,7 @@ export function CommandPalette({ ws, commands }: { ws: string; commands: Command
     // biome-ignore lint/a11y/useKeyWithClickEvents: outside-click light-dismiss only; Escape is handled natively via the dialog's cancel/close.
     <dialog
       ref={dialogRef}
-      aria-label="Search the archive"
+      aria-label={palette.label}
       onClose={() => setOpen(false)}
       onClick={(e) => {
         const rect = e.currentTarget.getBoundingClientRect();
@@ -148,14 +152,14 @@ export function CommandPalette({ ws, commands }: { ws: string; commands: Command
             if (item) go(item.href);
           }
         }}
-        placeholder="Search decisions, events, evidence — “>” for commands"
+        placeholder={palette.placeholder}
         className="w-full border-b border-paper-line bg-transparent px-4 py-3 text-sm outline-none placeholder:text-ink-soft"
       />
       <ul className="max-h-80 overflow-y-auto">
         {items.length === 0 ? (
           <li className="px-4 py-6 text-center">
             <span className="margin-note text-ink-soft">
-              {q.trim().length < 2 ? "Type to search" : "No matches"}
+              {q.trim().length < 2 ? palette.typeToSearch : palette.noMatches}
             </span>
           </li>
         ) : (

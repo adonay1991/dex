@@ -16,7 +16,7 @@ export async function runSearch(ctx: Ctx): Promise<number> {
   if (flagBool(values, "help")) return emitHelp(ctx, "search");
 
   const query = positionals.join(" ").trim();
-  if (query === "") throw usageError('missing query — dex search "<query>"');
+  if (query === "") throw usageError(ctx.t.search.missingQuery);
 
   const { client, config } = await openSession(ctx);
   const context = await resolveWorkspaceContext(ctx, config, {
@@ -32,12 +32,16 @@ export async function runSearch(ctx: Ctx): Promise<number> {
   }
 
   if (results.length === 0) {
-    ctx.out(`No decision matches "${query}".`);
+    ctx.out(ctx.t.search.noMatch(query));
     return EXIT.OK;
   }
 
   const lines = formatTable(
-    [{ header: "REF" }, { header: "STATUS" }, { header: "TITLE", max: 80 }],
+    [
+      { header: ctx.t.table.ref },
+      { header: ctx.t.table.status },
+      { header: ctx.t.table.title, max: 80 },
+    ],
     results.map((result) => [result.ref, result.status, result.title]),
     (cell, column) => (column === 1 ? paintStatus(ctx.color, cell) : cell),
   );

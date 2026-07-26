@@ -1,7 +1,10 @@
 import type { Ctx } from "./ctx";
+import { messages as enMessages, type Messages } from "./i18n/en";
 
 // Human output and the programmatic envelope. `--json` prints EXACTLY one line so a
-// caller can `JSON.parse` stdout without buffering heuristics.
+// caller can `JSON.parse` stdout without buffering heuristics. The envelope itself is
+// never translated: `schema_version`, `ok` and the error `code` are the machine contract,
+// and only the prose beside them follows the language.
 
 export const SCHEMA_VERSION = 1;
 
@@ -94,22 +97,29 @@ export function truncate(text: string, max: number): string {
   return `${flat.slice(0, max - 1)}…`;
 }
 
-/** Compact age suffix used in list views: 3h, 5d, 2mo, 1y. */
-export function relativeAge(iso: string | null | undefined, now: number = Date.now()): string {
-  if (!iso) return "-";
+/**
+ * Compact age suffix used in list views: 3h, 5d, 2mo, 1y. `t` defaults to English so the
+ * bucket arithmetic can be tested without a dictionary; `dex ls` passes the run's own.
+ */
+export function relativeAge(
+  iso: string | null | undefined,
+  now: number = Date.now(),
+  t: Messages = enMessages,
+): string {
+  if (!iso) return t.age.unknown;
   const then = Date.parse(iso);
-  if (Number.isNaN(then)) return "-";
+  if (Number.isNaN(then)) return t.age.unknown;
   const seconds = Math.max(0, Math.floor((now - then) / 1000));
-  if (seconds < 60) return "now";
+  if (seconds < 60) return t.age.now;
   const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes}m`;
+  if (minutes < 60) return t.age.minutes(minutes);
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h`;
+  if (hours < 24) return t.age.hours(hours);
   const days = Math.floor(hours / 24);
-  if (days < 30) return `${days}d`;
+  if (days < 30) return t.age.days(days);
   const months = Math.floor(days / 30);
-  if (months < 12) return `${months}mo`;
-  return `${Math.floor(days / 365)}y`;
+  if (months < 12) return t.age.months(months);
+  return t.age.years(Math.floor(days / 365));
 }
 
 export interface TableColumn {

@@ -5,6 +5,7 @@ import type { Ctx } from "../ctx";
 import { CliError, EXIT, usageError } from "../errors";
 import { COMMON_FLAGS, CONTEXT_FLAGS, parseCommandArgs } from "../flags";
 import { emitHelp } from "../help";
+import type { Messages } from "../i18n";
 import { emitJsonOk } from "../output";
 
 export const EXPORT_FLAGS = {
@@ -14,21 +15,21 @@ export const EXPORT_FLAGS = {
   output: { type: "string", alias: "o" },
 } as const satisfies FlagDefs;
 
-function requireFormat(value: string | undefined): ExportFormat {
+function requireFormat(t: Messages, value: string | undefined): ExportFormat {
   if (value === undefined) return "jsonl";
   const candidate = value.trim().toLowerCase();
   if (candidate === "jsonl" || candidate === "markdown") return candidate;
-  throw usageError(`--format expects jsonl or markdown, got "${value}"`);
+  throw usageError(t.export.unknownFormat(value));
 }
 
 export async function runExport(ctx: Ctx): Promise<number> {
   const { positionals, values } = parseCommandArgs(ctx, EXPORT_FLAGS);
   if (flagBool(values, "help")) return emitHelp(ctx, "export");
   if (positionals.length > 0) {
-    throw usageError("`dex export` takes no arguments (use --workspace to pick the tenant)");
+    throw usageError(ctx.t.export.takesNoArguments);
   }
 
-  const format = requireFormat(flagString(values, "format"));
+  const format = requireFormat(ctx.t, flagString(values, "format"));
   const outputPath = flagString(values, "output");
 
   const { client, config } = await openSession(ctx);
@@ -43,7 +44,10 @@ export async function runExport(ctx: Ctx): Promise<number> {
     try {
       await Bun.write(outputPath, payload);
     } catch (error) {
-      throw new CliError(`cannot write ${outputPath}: ${(error as Error).message}`, "write_failed");
+      throw new CliError(
+        ctx.t.export.writeFailed(outputPath, (error as Error).message),
+        "write_failed",
+      );
     }
     if (ctx.json) {
       emitJsonOk(ctx, {
@@ -53,7 +57,7 @@ export async function runExport(ctx: Ctx): Promise<number> {
         bytes: payload.length,
       });
     } else {
-      ctx.out(`Exported ${context.workspace} (${format}) to ${outputPath}`);
+      ctx.out(ctx.t.export.written(context.workspace, format, outputPath));
     }
     return EXIT.OK;
   }

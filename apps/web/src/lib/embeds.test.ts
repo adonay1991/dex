@@ -25,26 +25,43 @@ function readLocalKey(): string {
   }
 }
 
+/**
+ * Three attempts before giving up. One 1.5s probe was enough to skip the whole suite when
+ * the local stack was merely busy — the run still said "pass", just five tests lighter,
+ * which is the same silent degradation this file exists to catch.
+ */
 async function reachable(): Promise<boolean> {
   if (!key) return false;
-  try {
-    const res = await fetch(`${url}/rest/v1/`, {
-      headers: { apikey: key },
-      signal: AbortSignal.timeout(1500),
-    });
-    return res.ok;
-  } catch {
-    return false;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      const res = await fetch(`${url}/rest/v1/`, {
+        headers: { apikey: key },
+        signal: AbortSignal.timeout(4000),
+      });
+      if (res.ok) return true;
+    } catch {
+      // Busy or starting: fall through to the next attempt.
+    }
+    await new Promise((resolve) => setTimeout(resolve, 500));
   }
+  return false;
 }
 
 const up = await reachable();
 
 if (!up) {
-  // Named so the reason shows up in the run instead of a silent green suite.
-  test("PostgREST embeds — SKIPPED, local stack unreachable (bun run db:start)", () => {
-    expect(up).toBe(false);
-  });
+  // A laptop with Docker off may skip these; CI never may. There the database is part of
+  // the job, so an unreachable stack means the guard is not running — and a guard that
+  // quietly stops running is worse than no guard, because the suite still reads green.
+  const inCi = Boolean(process.env.CI);
+  test(
+    inCi
+      ? "PostgREST embeds — the stack must be up in CI, these checks cannot be skipped"
+      : "PostgREST embeds — SKIPPED, local stack unreachable (bun run db:start)",
+    () => {
+      expect(inCi).toBe(false);
+    },
+  );
 }
 
 describe("PostgREST embeds", () => {

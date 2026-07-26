@@ -45,7 +45,7 @@ export async function runShow(ctx: Ctx): Promise<number> {
   if (flagBool(values, "help")) return emitHelp(ctx, "show");
 
   const target = positionals[0];
-  if (!target) throw usageError("missing decision ref — dex show DEC-42");
+  if (!target) throw usageError(ctx.t.show.missingRef);
 
   const { client, config } = await openSession(ctx);
   const context = await resolveWorkspaceContext(ctx, config, {
@@ -53,7 +53,7 @@ export async function runShow(ctx: Ctx): Promise<number> {
     project: flagString(values, "project"),
   });
 
-  const detail = await client.getDecision(normalizeRef(target), context.workspace);
+  const detail = await client.getDecision(normalizeRef(ctx.t, target), context.workspace);
 
   if (ctx.json) {
     emitJsonOk(ctx, detail);
@@ -74,14 +74,16 @@ export async function runShow(ctx: Ctx): Promise<number> {
   if (decision.statement) ctx.out(decision.statement);
   if (decision.context) {
     ctx.out("");
-    ctx.out("Context");
+    ctx.out(ctx.t.show.context);
     for (const line of decision.context.split("\n")) ctx.out(`  ${line}`);
   }
 
   const meta: string[] = [];
-  if (decision.reviewBy) meta.push(`review by ${decision.reviewBy}`);
-  if (decision.tags && decision.tags.length > 0) meta.push(`tags: ${decision.tags.join(", ")}`);
-  if (decision.mergedIntoRef) meta.push(`merged into ${decision.mergedIntoRef}`);
+  if (decision.reviewBy) meta.push(ctx.t.show.reviewBy(decision.reviewBy));
+  if (decision.tags && decision.tags.length > 0) {
+    meta.push(ctx.t.show.tags(decision.tags.join(", ")));
+  }
+  if (decision.mergedIntoRef) meta.push(ctx.t.show.mergedInto(decision.mergedIntoRef));
   if (meta.length > 0) {
     ctx.out("");
     ctx.out(dim(meta.join(" · ")));
@@ -90,7 +92,7 @@ export async function runShow(ctx: Ctx): Promise<number> {
 
   if (detail.evidence.length > 0) {
     ctx.out("");
-    ctx.out(`Evidence (${detail.evidence.length})`);
+    ctx.out(ctx.t.show.evidence(detail.evidence.length));
     for (const item of detail.evidence) {
       ctx.out(`  ${item.kind.padEnd(13)} ${evidenceLabel(item)}`.trimEnd());
     }
@@ -98,7 +100,7 @@ export async function runShow(ctx: Ctx): Promise<number> {
 
   if (detail.relations.length > 0) {
     ctx.out("");
-    ctx.out(`Relations (${detail.relations.length})`);
+    ctx.out(ctx.t.show.relations(detail.relations.length));
     for (const relation of detail.relations) ctx.out(`  ${relationLabel(relation)}`);
   }
 
@@ -116,9 +118,9 @@ export async function runShow(ctx: Ctx): Promise<number> {
       })),
     );
     ctx.out("");
-    ctx.out(`Timeline (${detail.events.length})`);
+    ctx.out(ctx.t.show.timeline(detail.events.length));
     for (const event of [...detail.events].sort(byOccurrence)) {
-      const mark = retracted.has(event.id) ? dim(" (retracted)") : "";
+      const mark = retracted.has(event.id) ? dim(ctx.t.show.retracted) : "";
       const label = `${isoDate(event.occurredAt)}  ${event.eventType.padEnd(20)}`;
       const [first = "", ...rest] = (event.body ?? "").split("\n");
       ctx.out(`  ${label}${first}${mark}`.trimEnd());

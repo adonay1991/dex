@@ -2,13 +2,17 @@
 
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { getRequestDictionary } from "@/i18n/server";
 import { appUrl } from "@/lib/app-url";
 import { createClient } from "@/lib/supabase/server";
 
-const credentialsSchema = z.object({
-  email: z.email({ error: "valid email required" }),
-  password: z.string().min(8, { error: "password must be at least 8 characters" }),
-});
+/** Built per request: the validation messages are read by a person, so they are translated. */
+function credentialsSchema(copy: { invalidEmail: string; shortPassword: string }) {
+  return z.object({
+    email: z.email({ error: copy.invalidEmail }),
+    password: z.string().min(8, { error: copy.shortPassword }),
+  });
+}
 
 export interface AuthState {
   error?: string;
@@ -26,11 +30,12 @@ function safeNext(value: FormDataEntryValue | null): string {
 }
 
 export async function signIn(_prev: AuthState, formData: FormData): Promise<AuthState> {
-  const parsed = credentialsSchema.safeParse({
+  const { login } = (await getRequestDictionary()).settings;
+  const parsed = credentialsSchema(login).safeParse({
     email: formData.get("email"),
     password: formData.get("password"),
   });
-  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "invalid input" };
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? login.invalidInput };
 
   const supabase = await createClient();
   const { error } = await supabase.auth.signInWithPassword(parsed.data);
@@ -39,11 +44,12 @@ export async function signIn(_prev: AuthState, formData: FormData): Promise<Auth
 }
 
 export async function signUp(_prev: AuthState, formData: FormData): Promise<AuthState> {
-  const parsed = credentialsSchema.safeParse({
+  const { login } = (await getRequestDictionary()).settings;
+  const parsed = credentialsSchema(login).safeParse({
     email: formData.get("email"),
     password: formData.get("password"),
   });
-  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "invalid input" };
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? login.invalidInput };
 
   const next = safeNext(formData.get("next"));
   const supabase = await createClient();
@@ -56,7 +62,7 @@ export async function signUp(_prev: AuthState, formData: FormData): Promise<Auth
   if (error) return { error: error.message };
   // Local dev auto-confirms; cloud sends a confirmation email.
   const { error: signInError } = await supabase.auth.signInWithPassword(parsed.data);
-  if (signInError) return { message: "Account created — check your email to confirm." };
+  if (signInError) return { message: login.accountCreated };
   redirect(next);
 }
 

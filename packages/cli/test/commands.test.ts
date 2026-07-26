@@ -65,6 +65,9 @@ async function runCli(args: string[], options: RunOptions = {}): Promise<RunResu
       XDG_CONFIG_HOME: home,
       DEX_TOKEN: "dexp_test",
       DEX_API_URL: "https://dex.test",
+      // Pinned on purpose: these assertions are written against the English copy, and
+      // the harness must not change meaning because of the shell that runs it.
+      DEX_LANG: "en",
       ...options.env,
     },
     cwd,

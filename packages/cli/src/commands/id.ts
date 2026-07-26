@@ -20,7 +20,7 @@ export async function resolvePermalink(
 ): Promise<{ url: string; refLabel: string; workspace: string }> {
   const { client, config } = await openSession(ctx);
   const context = await resolveWorkspaceContext(ctx, config, options);
-  const detail = await client.getDecision(normalizeRef(ref), context.workspace);
+  const detail = await client.getDecision(normalizeRef(ctx.t, ref), context.workspace);
   return {
     url: decisionUrl(client, context.workspace, detail.decision),
     refLabel: detail.decision.ref,
@@ -33,7 +33,7 @@ export async function runId(ctx: Ctx): Promise<number> {
   if (flagBool(values, "help")) return emitHelp(ctx, "id");
 
   const target = positionals[0];
-  if (!target) throw usageError("missing decision ref — dex id DEC-42");
+  if (!target) throw usageError(ctx.t.id.missingRef);
 
   const { url, refLabel } = await resolvePermalink(ctx, target, {
     workspace: flagString(values, "workspace"),

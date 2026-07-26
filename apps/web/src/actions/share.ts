@@ -2,12 +2,18 @@
 
 import { randomBytes } from "node:crypto";
 import { revalidatePath } from "next/cache";
+import { getDictionary } from "@/i18n/get-dictionary";
+import { getRequestDictionary, getRequestLocale } from "@/i18n/server";
 import { appUrl } from "@/lib/app-url";
 import { sha256Hex } from "@/lib/hash";
 import { createClient } from "@/lib/supabase/server";
 
 // Read-only share links (DESIGN §6.4/F3): let a counterparty without an account read a
 // decision thread. Only the hash is stored; the clear token is shown once, right here.
+//
+// The link carries a language because it has to: the proxy leaves `/share/` alone (see
+// proxy.ts), so a link without one resolves to no page at all. The sender's language is
+// the honest default — it is the language the record itself is kept in.
 
 export interface ShareState {
   url?: string;
@@ -20,19 +26,21 @@ export async function createShareLink(_prev: ShareState, formData: FormData): Pr
   // the Date constructor with an uncaught RangeError.
   const requested = Number(formData.get("days"));
   const days = Number.isFinite(requested) ? Math.min(90, Math.max(1, Math.trunc(requested))) : 30;
+  const locale = await getRequestLocale();
+  const { errors } = (await getDictionary(locale)).settings.shareLinks;
   const supabase = await createClient();
 
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  if (!user) return { error: "sign in required" };
+  if (!user) return { error: errors.notSignedIn };
 
   const { data: decision } = await supabase
     .from("decision")
     .select("id, workspace_id")
     .eq("id", decisionId)
     .maybeSingle();
-  if (!decision) return { error: "decision not found" };
+  if (!decision) return { error: errors.decisionNotFound };
 
   const token = randomBytes(32).toString("base64url");
   const { error } = await supabase.from("share_link").insert({
@@ -46,11 +54,14 @@ export async function createShareLink(_prev: ShareState, formData: FormData): Pr
   if (error) return { error: error.message };
 
   revalidatePath("/", "layout");
-  return { url: `${appUrl()}/share/${token}` };
+  return { url: `${appUrl()}/${locale}/share/${token}` };
 }
 
 export async function revokeShareLink(formData: FormData) {
   const id = String(formData.get("shareId"));
+  // This one throws instead of returning state, so its message is read on the error page —
+  // which makes it as much reader-facing copy as anything on the form.
+  const { errors } = (await getRequestDictionary()).settings.shareLinks;
   const supabase = await createClient();
 
   // RLS filters rows instead of raising, so a denied revoke comes back as `error: null`
@@ -60,10 +71,8 @@ export async function revokeShareLink(formData: FormData) {
     .update({ revoked_at: new Date().toISOString() })
     .eq("id", id)
     .select("id");
-  if (error) throw new Error(`could not revoke the share link: ${error.message}`);
-  if (!data?.length) {
-    throw new Error("could not revoke the share link: it does not exist, or it is not yours");
-  }
+  if (error) throw new Error(errors.revokeFailed(error.message));
+  if (!data?.length) throw new Error(errors.revokeNotYours);
 
   revalidatePath("/", "layout");
 }

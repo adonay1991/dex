@@ -2,6 +2,7 @@ import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { CliError, EXIT } from "./errors";
+import type { Messages } from "./i18n";
 
 // ~/.config/dex/config.json — the only state the CLI keeps. Written with 0600 because
 // it holds an API token.
@@ -32,24 +33,21 @@ function pickString(source: Record<string, unknown>, key: string): string | unde
   return typeof value === "string" && value.trim() !== "" ? value : undefined;
 }
 
-export async function readConfig(env: Env): Promise<DexConfig> {
+export async function readConfig(t: Messages, env: Env): Promise<DexConfig> {
   const path = configPath(env);
   let text: string;
   try {
     text = await readFile(path, "utf8");
   } catch (error) {
     if ((error as { code?: string }).code === "ENOENT") return {};
-    throw new CliError(`cannot read ${path}: ${(error as Error).message}`, "config_unreadable");
+    throw new CliError(t.config.unreadable(path, (error as Error).message), "config_unreadable");
   }
 
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
   } catch {
-    throw new CliError(
-      `${path} is not valid JSON — fix it or run \`dex login\` again`,
-      "config_invalid",
-    );
+    throw new CliError(t.config.invalidJson(path), "config_invalid");
   }
   if (typeof parsed !== "object" || parsed === null) return {};
 
@@ -62,7 +60,7 @@ export async function readConfig(env: Env): Promise<DexConfig> {
   };
 }
 
-export async function writeConfig(env: Env, config: DexConfig): Promise<string> {
+export async function writeConfig(t: Messages, env: Env, config: DexConfig): Promise<string> {
   const dir = configDir(env);
   const path = configPath(env);
   const payload: DexConfig = {};
@@ -76,7 +74,7 @@ export async function writeConfig(env: Env, config: DexConfig): Promise<string> 
     await writeFile(path, `${JSON.stringify(payload, null, 2)}\n`, { mode: 0o600 });
     await chmod(path, 0o600);
   } catch (error) {
-    throw new CliError(`cannot write ${path}: ${(error as Error).message}`, "config_unwritable");
+    throw new CliError(t.config.unwritable(path, (error as Error).message), "config_unwritable");
   }
   return path;
 }
@@ -100,13 +98,9 @@ export function resolveAuth(config: DexConfig, env: Env): ResolvedAuth {
   };
 }
 
-export function requireToken(auth: ResolvedAuth): string {
+export function requireToken(t: Messages, auth: ResolvedAuth): string {
   if (!auth.token) {
-    throw new CliError(
-      "not authenticated — run `dex login --token <token>` or set DEX_TOKEN",
-      "not_authenticated",
-      EXIT.AUTH,
-    );
+    throw new CliError(t.config.notAuthenticated, "not_authenticated", EXIT.AUTH);
   }
   return auth.token;
 }

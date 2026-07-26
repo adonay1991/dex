@@ -22,14 +22,12 @@ export async function runSupersede(ctx: Ctx): Promise<number> {
   const predecessor = positionals[0];
   const title = positionals[1];
   if (!predecessor || !title) {
-    throw usageError('missing arguments — dex supersede DEC-12 "<new title>"');
+    throw usageError(ctx.t.supersede.missingArguments);
   }
   if (positionals.length > 2) {
-    throw usageError(
-      `unexpected extra arguments (${positionals.slice(2).join(" ")}) — quote the whole title`,
-    );
+    throw usageError(ctx.t.supersede.extraArguments(positionals.slice(2).join(" ")));
   }
-  const predecessorRef = normalizeRef(predecessor);
+  const predecessorRef = normalizeRef(ctx.t, predecessor);
 
   const { client, config } = await openSession(ctx);
   const context = await resolveWorkspaceContext(ctx, config, {
@@ -37,8 +35,8 @@ export async function runSupersede(ctx: Ctx): Promise<number> {
     project: flagString(values, "project"),
   });
 
-  const input = buildCreateInput(title, values, context);
-  const decision = await createDecision(client, input, {
+  const input = buildCreateInput(ctx.t, title, values, context);
+  const decision = await createDecision(ctx.t, client, input, {
     force: flagBool(values, "force"),
     idempotencyKey: flagString(values, "idempotency-key"),
   });
@@ -52,8 +50,7 @@ export async function runSupersede(ctx: Ctx): Promise<number> {
   } catch (error) {
     // The successor already exists; say so instead of leaving a mystery half-write.
     throw new CliError(
-      `${decision.ref} was created (${url}) but the supersede relation failed: ` +
-        `${(error as Error).message}. Retry with \`dex supersede\` on ${decision.ref} once fixed.`,
+      ctx.t.supersede.relationFailed(decision.ref, url, (error as Error).message),
       "supersede_failed",
     );
   }
@@ -76,8 +73,8 @@ export async function runSupersede(ctx: Ctx): Promise<number> {
   }
 
   const scope = context.project ?? context.workspace;
-  ctx.out(`Created ${decision.ref} · ${paintStatus(ctx.color, decision.status)} · ${scope}`);
+  ctx.out(ctx.t.add.created(decision.ref, paintStatus(ctx.color, decision.status), scope));
   ctx.out(url);
-  ctx.out(`${decision.ref} supersedes ${predecessorRef}`);
+  ctx.out(ctx.t.supersede.recorded(decision.ref, predecessorRef));
   return EXIT.OK;
 }

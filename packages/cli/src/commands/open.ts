@@ -22,7 +22,7 @@ export async function runOpen(ctx: Ctx): Promise<number> {
   if (flagBool(values, "help")) return emitHelp(ctx, "open");
 
   const target = positionals[0];
-  if (!target) throw usageError("missing decision ref — dex open DEC-42");
+  if (!target) throw usageError(ctx.t.open.missingRef);
 
   const { url, refLabel } = await resolvePermalink(ctx, target, {
     workspace: flagString(values, "workspace"),
@@ -34,20 +34,14 @@ export async function runOpen(ctx: Ctx): Promise<number> {
     const child = Bun.spawn(command, { stdout: "ignore", stderr: "ignore" });
     const code = await child.exited;
     if (code !== 0) {
-      throw new CliError(
-        `\`${command[0]}\` exited with ${code} — open ${url} manually`,
-        "open_failed",
-      );
+      throw new CliError(ctx.t.open.commandFailed(command[0] as string, code, url), "open_failed");
     }
   } catch (error) {
     if (error instanceof CliError) throw error;
-    throw new CliError(
-      `cannot launch a browser (${(error as Error).message}) — open ${url} manually`,
-      "open_failed",
-    );
+    throw new CliError(ctx.t.open.cannotLaunch((error as Error).message, url), "open_failed");
   }
 
   if (ctx.json) emitJsonOk(ctx, { ref: refLabel, url, opened: true });
-  else ctx.out(`Opened ${refLabel} — ${url}`);
+  else ctx.out(ctx.t.open.opened(refLabel, url));
   return EXIT.OK;
 }
