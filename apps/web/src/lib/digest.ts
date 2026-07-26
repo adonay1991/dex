@@ -1,6 +1,7 @@
 import "server-only";
-import { formatDecisionRef } from "@dex/core";
+import { formatDecisionRef, isReviewOverdue, latestRevalidation } from "@dex/core";
 import { appUrl as appUrlOf } from "@/lib/app-url";
+import { type RetractableEvent, retractedEventIds } from "@/lib/decisions";
 import { EVENT_WITH_DECISION_BRIEF } from "@/lib/embeds";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -51,40 +52,79 @@ export async function buildWorkspaceDigest(wsSlug: string): Promise<WorkspaceDig
   const weekAgo = new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString();
   const today = new Date().toISOString().slice(0, 10);
 
-  const [overdue, challenged, drafts, decidedWeek, consequencesWeek] = await Promise.all([
-    db
-      .from("decision")
-      .select("number, title, status, decision_type, review_by, updated_at")
-      .eq("workspace_id", ws.id)
-      .eq("status", "decided")
-      .not("review_by", "is", null)
-      .lt("review_by", today)
-      .order("review_by"),
-    db
-      .from("decision")
-      .select("number, title, status, decision_type, review_by, updated_at")
-      .eq("workspace_id", ws.id)
-      .eq("status", "challenged")
-      .order("status_changed_at"),
-    db
-      .from("decision")
-      .select("number, title, status, decision_type, review_by, updated_at")
-      .eq("workspace_id", ws.id)
-      .eq("status", "draft")
-      .order("created_at"),
-    db
-      .from("decision")
-      .select("number, title, status, decision_type, review_by, updated_at, decided_at")
-      .eq("workspace_id", ws.id)
-      .gte("decided_at", weekAgo)
-      .order("decided_at", { ascending: false }),
-    db
+  const [overdue, challenged, drafts, decidedWeek, consequencesWeek, retractionsWeek] =
+    await Promise.all([
+      db
+        .from("decision")
+        .select("id, number, title, status, decision_type, review_by, updated_at")
+        .eq("workspace_id", ws.id)
+        .eq("status", "decided")
+        .not("review_by", "is", null)
+        .lt("review_by", today)
+        .order("review_by"),
+      db
+        .from("decision")
+        .select("number, title, status, decision_type, review_by, updated_at")
+        .eq("workspace_id", ws.id)
+        .eq("status", "challenged")
+        .order("status_changed_at"),
+      db
+        .from("decision")
+        .select("number, title, status, decision_type, review_by, updated_at")
+        .eq("workspace_id", ws.id)
+        .eq("status", "draft")
+        .order("created_at"),
+      db
+        .from("decision")
+        .select("number, title, status, decision_type, review_by, updated_at, decided_at")
+        .eq("workspace_id", ws.id)
+        .gte("decided_at", weekAgo)
+        .order("decided_at", { ascending: false }),
+      db
+        .from("decision_event")
+        .select(EVENT_WITH_DECISION_BRIEF)
+        .eq("workspace_id", ws.id)
+        .eq("event_type", "consequence_observed")
+        .gte("recorded_at", weekAgo),
+      // Retractions, to keep withdrawn consequences out of the message pushed to the team.
+      db
+        .from("decision_event")
+        .select("id, event_type, occurred_at, recorded_at, seq, retracts_event_id")
+        .eq("workspace_id", ws.id)
+        .eq("event_type", "retracted"),
+    ]);
+  const retracted = retractedEventIds((retractionsWeek.data ?? []) as RetractableEvent[]);
+
+  // The same exception Health and the timeline apply: a workaround revalidated after its
+  // review date is settled. Otherwise Monday's message names rows the app no longer flags.
+  const overdueRows = (overdue.data ?? []) as (DigestRow & { id: string })[];
+  const stillOverdue: DigestRow[] = [];
+  if (overdueRows.length > 0) {
+    const { data: reviews } = await db
       .from("decision_event")
-      .select(EVENT_WITH_DECISION_BRIEF)
-      .eq("workspace_id", ws.id)
-      .eq("event_type", "consequence_observed")
-      .gte("recorded_at", weekAgo),
-  ]);
+      .select("id, decision_id, occurred_at, event_type")
+      .in(
+        "decision_id",
+        overdueRows.map((r) => r.id),
+      )
+      .in("event_type", ["reaffirmed", "review_extended"]);
+    const byDecision = new Map<string, { eventType: string; occurredAt: string }[]>();
+    for (const ev of (reviews ?? []) as {
+      id: string;
+      decision_id: string;
+      occurred_at: string;
+      event_type: string;
+    }[]) {
+      if (retracted.has(ev.id)) continue;
+      const list = byDecision.get(ev.decision_id) ?? [];
+      list.push({ eventType: ev.event_type, occurredAt: ev.occurred_at });
+      byDecision.set(ev.decision_id, list);
+    }
+    for (const row of overdueRows) {
+      const revalidated = latestRevalidation(byDecision.get(row.id) ?? []);
+      if (isReviewOverdue(row.status, row.review_by, revalidated)) stillOverdue.push(row);
+    }
+  }
 
   const lines: string[] = [`## Dex digest — ${ws.name}`, ""];
 
@@ -101,16 +141,13 @@ export async function buildWorkspaceDigest(wsSlug: string): Promise<WorkspaceDig
     lines.push("");
   };
 
-  section(
-    "⌛ Workarounds past review date",
-    overdue.data as DigestRow[],
-    (r) => `review was due ${r.review_by}`,
-  );
+  section("⌛ Workarounds past review date", stillOverdue, (r) => `review was due ${r.review_by}`);
   section("⚠ Challenged, awaiting resolution", challenged.data as DigestRow[]);
   section("Drafts awaiting curation", drafts.data as DigestRow[]);
   section("Decided this week", decidedWeek.data as DigestRow[]);
 
   const consequences = (consequencesWeek.data ?? [])
+    .filter((r) => !retracted.has(r.id as string))
     .map((r) => r.decision as unknown as { number: number; title: string } | null)
     .filter((d): d is { number: number; title: string } => d !== null);
   if (consequences.length) {
@@ -125,7 +162,7 @@ export async function buildWorkspaceDigest(wsSlug: string): Promise<WorkspaceDig
   }
 
   const counts = {
-    overdue: overdue.data?.length ?? 0,
+    overdue: stillOverdue.length,
     challenged: challenged.data?.length ?? 0,
     drafts: drafts.data?.length ?? 0,
     decidedThisWeek: decidedWeek.data?.length ?? 0,

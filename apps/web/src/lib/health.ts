@@ -1,5 +1,6 @@
-import { formatDecisionRef } from "@dex/core";
+import { formatDecisionRef, isReviewOverdue, latestRevalidation } from "@dex/core";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { type RetractableEvent, retractedEventIds } from "@/lib/decisions";
 import { EVENT_WITH_DECISION, RELATION_WITH_BOTH_SIDES } from "@/lib/embeds";
 
 // Health / Impact (DESIGN §8): the view you open before a meeting — what is at risk,
@@ -75,6 +76,7 @@ export async function buildHealthReport(
     challengedRes,
     consequenceEvents,
     evidenceRows,
+    retractionRes,
     conflictRes,
     agreementsRes,
   ] = await Promise.all([
@@ -106,6 +108,16 @@ export async function buildHealthReport(
       .gte("occurred_at", ninetyDaysAgo)
       .order("occurred_at", { ascending: false }),
     supabase.from("evidence").select("decision_id").eq("workspace_id", workspaceId),
+    // Every retraction in the workspace, once. Health is read by people about to walk into
+    // a meeting and its "Copy as summary" is pasted into the chat: quoting an entry the
+    // record itself shows struck through is exactly what append-only + retract exists to
+    // prevent. Retractions are rare, and the chain rules (retracting a retraction reinstates
+    // its target) need the whole set, not a window.
+    supabase
+      .from("decision_event")
+      .select("id, event_type, occurred_at, recorded_at, seq, retracts_event_id")
+      .eq("workspace_id", workspaceId)
+      .eq("event_type", "retracted"),
     supabase
       .from("decision_relation")
       .select(RELATION_WITH_BOTH_SIDES)
@@ -122,6 +134,7 @@ export async function buildHealthReport(
   ]);
 
   const withEvidence = new Set((evidenceRows.data ?? []).map((e) => e.decision_id as string));
+  const retracted = retractedEventIds((retractionRes.data ?? []) as RetractableEvent[]);
 
   const decidedRes = await scope(
     supabase
@@ -139,6 +152,7 @@ export async function buildHealthReport(
   const consequences: HealthRow[] = [];
   for (const ev of consequenceEvents.data ?? []) {
     const d = ev.decision as unknown as DecisionRecord | null;
+    if (retracted.has(ev.id as string)) continue; // struck through on the record, so not here
     if (!d || seenConsequence.has(d.id)) continue;
     if (inScope && !inScope.has(d.id)) continue; // project-scoped view
     seenConsequence.add(d.id);
@@ -164,47 +178,66 @@ export async function buildHealthReport(
   if (agreementRows.length > 0) {
     const { data: validations } = await supabase
       .from("decision_event")
-      .select("decision_id, occurred_at")
+      .select("id, decision_id, occurred_at")
       .in(
         "decision_id",
         agreementRows.map((d) => d.id),
       )
       .in("event_type", ["reaffirmed", "decided"]);
-    for (const ev of (validations ?? []) as { decision_id: string; occurred_at: string }[]) {
+    for (const ev of (validations ?? []) as {
+      id: string;
+      decision_id: string;
+      occurred_at: string;
+    }[]) {
+      if (retracted.has(ev.id)) continue; // a withdrawn reaffirmation validates nothing
       const current = lastValidation.get(ev.decision_id);
-      if (!current || ev.occurred_at > current) lastValidation.set(ev.decision_id, ev.occurred_at);
+      if (!current || Date.parse(ev.occurred_at) > Date.parse(current)) {
+        lastValidation.set(ev.decision_id, ev.occurred_at);
+      }
     }
   }
   const staleAgreements: HealthRow[] = agreementRows
     .filter((d) => {
       const last = lastValidation.get(d.id);
-      return !last || last < sixMonthsAgo;
+      return !last || Date.parse(last) < Date.parse(sixMonthsAgo);
     })
     .map((d) => toRow(d, undefined, lastValidation.get(d.id)));
 
-  // A workaround revalidated after its review date is settled — the same rule
-  // emit_review_due applies. Without this, "Revalidate" left the row on the list
-  // forever and the button looked broken.
+  // A workaround revalidated after its review date is settled again — the rule lives in
+  // @dex/core so this view, the timeline and the record answer it identically. Without it
+  // "Revalidate" left the row here forever and the button looked broken.
   const overdueCandidates = (overdueCandidatesRes.data ?? []) as DecisionRecord[];
-  const settled = new Set<string>();
+  const revalidations = new Map<string, string | null>();
   if (overdueCandidates.length > 0) {
     const { data: reviews } = await supabase
       .from("decision_event")
-      .select("decision_id, occurred_at, event_type")
+      .select("id, decision_id, occurred_at, event_type")
       .in(
         "decision_id",
         overdueCandidates.map((d) => d.id),
       )
       .in("event_type", ["reaffirmed", "review_extended"]);
-    const byDecision = new Map(overdueCandidates.map((d) => [d.id, d.review_by]));
-    for (const ev of (reviews ?? []) as { decision_id: string; occurred_at: string }[]) {
-      const reviewBy = byDecision.get(ev.decision_id);
-      if (reviewBy && ev.occurred_at >= reviewBy) settled.add(ev.decision_id);
+    const byDecision = new Map<string, { eventType: string; occurredAt: string }[]>();
+    for (const ev of (reviews ?? []) as {
+      id: string;
+      decision_id: string;
+      occurred_at: string;
+      event_type: string;
+    }[]) {
+      if (retracted.has(ev.id)) continue;
+      const list = byDecision.get(ev.decision_id) ?? [];
+      list.push({ eventType: ev.event_type, occurredAt: ev.occurred_at });
+      byDecision.set(ev.decision_id, list);
+    }
+    for (const [decisionId, events] of byDecision) {
+      revalidations.set(decisionId, latestRevalidation(events));
     }
   }
 
   return {
-    overdue: overdueCandidates.filter((d) => !settled.has(d.id)).map((d) => toRow(d)),
+    overdue: overdueCandidates
+      .filter((d) => isReviewOverdue(d.status, d.review_by, revalidations.get(d.id) ?? null))
+      .map((d) => toRow(d)),
     challenged: (challengedRes.data ?? []).map((d) =>
       toRow(d as DecisionRecord, undefined, (d as DecisionRecord).status_changed_at),
     ),

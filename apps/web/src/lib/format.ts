@@ -149,14 +149,9 @@ export function todayIso(now: Date = new Date()): string {
   return now.toISOString().slice(0, 10);
 }
 
-/** Derived overlay (never a status): a decided decision past its review date. */
-export function isReviewOverdue(
-  status: DecisionStatus,
-  reviewBy: string | null | undefined,
-  now: Date = new Date(),
-): boolean {
-  return status === "decided" && !!reviewBy && reviewBy < todayIso(now);
-}
+// The review overlay lives in @dex/core (`isReviewOverdue`, `latestRevalidation`): Health,
+// the digest and these views must apply the same rule, including the exception for a record
+// revalidated after its review date.
 
 /** True when an event was recorded long after it happened (backfill marker, DESIGN §4.1). */
 export function isBackdated(occurredAt: string, recordedAt: string): boolean {

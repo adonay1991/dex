@@ -6,6 +6,7 @@ import {
   type DecisionType,
   type EvidenceKind,
   isTerminal,
+  latestRevalidation,
   type ParticipantRole,
   resolveRetractedIds,
 } from "@dex/core";
@@ -53,6 +54,19 @@ export interface DecisionRow {
 
 export const DECISION_COLUMNS =
   "id, number, title, statement, context, decision_type, status, tags, review_by, merged_into_id, project_id, workspace_id, decided_at, created_at, updated_at, captured_via";
+
+/**
+ * The columns any retraction-aware pass needs. Kept narrower than `EventRow` so views that
+ * load a lighter projection (the timeline's pulse rows) can apply the same rules.
+ */
+export interface RetractableEvent {
+  id: string;
+  event_type: DecisionEventType;
+  occurred_at: string;
+  recorded_at: string;
+  seq: number;
+  retracts_event_id: string | null;
+}
 
 export interface EventRow {
   id: string;
@@ -177,7 +191,7 @@ export function latestEvent<T extends EventOrder>(events: readonly T[]): T | und
  * so the thread agrees with the projection: retracting a retraction reinstates its
  * target, and a naive pass would strike an event the header says is in force.
  */
-export function retractedEventIds(events: readonly EventRow[]): Set<string> {
+export function retractedEventIds(events: readonly RetractableEvent[]): Set<string> {
   return resolveRetractedIds(
     events.map((e) => ({
       id: e.id,
@@ -190,12 +204,34 @@ export function retractedEventIds(events: readonly EventRow[]): Set<string> {
   );
 }
 
+/**
+ * When a decision was last revalidated, ignoring retracted revalidations. Feeds the review
+ * overlay (`isReviewOverdue`), which every view has to answer the same way.
+ */
+export function revalidatedAt(events: readonly RetractableEvent[]): string | null {
+  const retracted = retractedEventIds(events);
+  return latestRevalidation(
+    events
+      .filter((event) => !retracted.has(event.id))
+      .map((event) => ({ eventType: event.event_type, occurredAt: event.occurred_at })),
+  );
+}
+
 export interface CurrentPointer {
   /** `current`: a live decision replaced this one. `dead_end`: the chain ends terminal. */
   kind: "current" | "dead_end";
   number: number;
   title: string;
   status: DecisionStatus;
+  /**
+   * The first hop out of the record being displayed — the relation actually written in the
+   * log — and how it was recorded. Naming the end of the chain with the verb of the first
+   * hop claimed relations that never happened ("superseded by" the record it was merged
+   * into, two hops away).
+   */
+  via: { number: number; how: "superseded" | "merged" } | null;
+  /** Hops walked to reach the pointer. Greater than one means `via` is not the pointer. */
+  hops: number;
 }
 
 /**
@@ -209,19 +245,32 @@ export async function resolveCurrentDecision(
 ): Promise<CurrentPointer | null> {
   let node = decision;
   let last: DecisionRow | null = null;
+  let via: CurrentPointer["via"] = null;
+  let hops = 0;
 
   for (let hop = 0; hop < 20; hop += 1) {
     let nextId: string | null = node.merged_into_id;
+    let how: "superseded" | "merged" = "merged";
 
-    if (!nextId && node.status === "superseded") {
+    // Any terminal status, not just `superseded`: `supersede_decision` records lineage
+    // towards an already-terminal record WITHOUT re-transitioning it (migration 0007,
+    // DESIGN §4.6), so a `reverted` decision can have a live successor. Testing for
+    // `superseded` alone told those readers "nothing replaces it" while the relations rail
+    // on the same page named the successor.
+    if (!nextId && isTerminal(node.status)) {
       const { data } = await db
         .from("decision_relation")
         .select("from_decision_id")
         .eq("to_decision_id", node.id)
         .eq("relation_type", "supersedes")
+        // Nothing forbids two successors; without an order the winner was whatever the
+        // planner returned first, so the banner could change between two identical loads.
+        .order("created_at")
+        .order("from_decision_id")
         .limit(1)
         .maybeSingle();
       nextId = (data as { from_decision_id: string } | null)?.from_decision_id ?? null;
+      how = "superseded";
     }
 
     if (!nextId) break;
@@ -231,13 +280,29 @@ export async function resolveCurrentDecision(
 
     node = next;
     last = next;
+    hops += 1;
+    if (!via) via = { number: next.number, how };
     if (!isTerminal(next.status)) {
-      return { kind: "current", number: next.number, title: next.title, status: next.status };
+      return {
+        kind: "current",
+        number: next.number,
+        title: next.title,
+        status: next.status,
+        via,
+        hops,
+      };
     }
   }
 
   if (!last) return null;
-  return { kind: "dead_end", number: last.number, title: last.title, status: last.status };
+  return {
+    kind: "dead_end",
+    number: last.number,
+    title: last.title,
+    status: last.status,
+    via,
+    hops,
+  };
 }
 
 /** Display names for the user ids referenced by events and participants. */

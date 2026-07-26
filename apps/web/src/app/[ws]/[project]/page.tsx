@@ -7,6 +7,7 @@ import {
   type DecisionType,
   decisionPath,
   formatDecisionRef,
+  isReviewOverdue,
   isTerminal,
 } from "@dex/core";
 import Link from "next/link";
@@ -28,11 +29,11 @@ import {
   getProject,
   getWorkspaceBySlug,
   latestEvent,
+  revalidatedAt,
   sanitizeSearch,
 } from "@/lib/decisions";
 import {
   eventLabel,
-  isReviewOverdue,
   marginDate,
   RECENCY_BAND_LABEL,
   type RecencyBand,
@@ -52,7 +53,10 @@ const DECISION_LIMIT = 100;
 
 const BANDS: readonly RecencyBand[] = ["today", "week", "earlier"];
 
-/** The pulse line needs ordering, the event type and whose hand wrote it — nothing else. */
+/**
+ * The pulse line needs ordering, the event type and whose hand wrote it. `retracts_event_id`
+ * is here for the review overlay: a retracted revalidation must not settle a review.
+ */
 interface PulseEvent {
   id: string;
   decision_id: string;
@@ -60,6 +64,7 @@ interface PulseEvent {
   event_type: DecisionEventType;
   occurred_at: string;
   recorded_at: string;
+  retracts_event_id: string | null;
   actor_kind: ActorKind;
   actor_user_id: string | null;
   actor_agent: string | null;
@@ -198,13 +203,16 @@ export default async function ProjectTimelinePage({
 
   // Two queries and a merge in JS: the pulse line needs the last event and the event
   // count per decision, and at this scale that beats a view or an N+1 of subqueries.
-  const pulse = new Map<string, { count: number; last: PulseEvent | undefined }>();
+  const pulse = new Map<
+    string,
+    { count: number; last: PulseEvent | undefined; revalidated: string | null }
+  >();
   let profiles = new Map<string, string>();
   if (decisions.length > 0) {
     const { data: eventData } = await db
       .from("decision_event")
       .select(
-        "id, decision_id, seq, event_type, occurred_at, recorded_at, actor_kind, actor_user_id, actor_agent",
+        "id, decision_id, seq, event_type, occurred_at, recorded_at, retracts_event_id, actor_kind, actor_user_id, actor_agent",
       )
       .in(
         "decision_id",
@@ -219,7 +227,11 @@ export default async function ProjectTimelinePage({
       grouped.set(event.decision_id, list);
     }
     for (const [decisionId, events] of grouped) {
-      pulse.set(decisionId, { count: events.length, last: latestEvent(events) });
+      pulse.set(decisionId, {
+        count: events.length,
+        last: latestEvent(events),
+        revalidated: revalidatedAt(events),
+      });
     }
     profiles = await getProfileNames(
       db,
@@ -344,7 +356,11 @@ export default async function ProjectTimelinePage({
                 const last = activity?.last;
                 const draft = decision.status === "draft";
                 const terminal = isTerminal(decision.status);
-                const overdue = isReviewOverdue(decision.status, decision.review_by);
+                const overdue = isReviewOverdue(
+                  decision.status,
+                  decision.review_by,
+                  activity?.revalidated ?? null,
+                );
                 return (
                   <li key={decision.id}>
                     <Link

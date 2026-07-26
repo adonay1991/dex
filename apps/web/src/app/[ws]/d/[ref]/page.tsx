@@ -1,4 +1,10 @@
-import { decisionPath, formatDecisionRef, isTerminal, parseDecisionRef } from "@dex/core";
+import {
+  decisionPath,
+  formatDecisionRef,
+  isReviewOverdue,
+  isTerminal,
+  parseDecisionRef,
+} from "@dex/core";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ReviewOverdueBadge, StatusBadge } from "@/components/badges";
@@ -27,13 +33,13 @@ import {
   type RelationRow,
   resolveCurrentDecision,
   retractedEventIds,
+  revalidatedAt,
   sortEventsForThread,
 } from "@/lib/decisions";
 import {
   EVIDENCE_ICON,
   eventLabel,
   isBackdated,
-  isReviewOverdue,
   isTransition,
   marginDate,
   relationLabel,
@@ -157,7 +163,7 @@ export default async function DecisionDetailPage({
 
   const path = decisionPath(ws, decision.number);
   const permalink = `${appUrl()}${path}`;
-  const overdue = isReviewOverdue(decision.status, decision.review_by);
+  const overdue = isReviewOverdue(decision.status, decision.review_by, revalidatedAt(events));
   const terminal = isTerminal(decision.status);
 
   const relations = [
@@ -219,7 +225,19 @@ export default async function DecisionDetailPage({
         <p className="mt-4 border-ink-closed border-l-2 py-1 pl-3 text-ink-soft text-sm">
           {current?.kind === "current" ? (
             <>
-              {decision.status === "merged" ? "Merged into" : "Superseded by"}{" "}
+              {current.via?.how === "merged" ? "Merged into" : "Superseded by"}{" "}
+              {current.hops > 1 && current.via ? (
+                <>
+                  <Link
+                    href={decisionPath(ws, current.via.number)}
+                    prefetch={false}
+                    className="font-mono text-ink underline decoration-paper-line underline-offset-2 hover:decoration-stamp"
+                  >
+                    {formatDecisionRef(current.via.number)}
+                  </Link>
+                  ; the current decision is{" "}
+                </>
+              ) : null}
               <Link
                 href={decisionPath(ws, current.number)}
                 prefetch={false}

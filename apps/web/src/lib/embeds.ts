@@ -16,10 +16,10 @@
 
 /** decision_event → decision. Used by Health (consequences) and the weekly digest. */
 export const EVENT_WITH_DECISION =
-  "decision_id, occurred_at, body, decision(id, number, title, status, decision_type, review_by)";
+  "id, decision_id, occurred_at, body, decision(id, number, title, status, decision_type, review_by)";
 
 /** Same relationship, narrower projection, used by the digest. */
-export const EVENT_WITH_DECISION_BRIEF = "decision(number, title)";
+export const EVENT_WITH_DECISION_BRIEF = "id, decision(number, title)";
 
 /**
  * decision_relation → decision, twice. Two FKs to the same table, so each side names its
