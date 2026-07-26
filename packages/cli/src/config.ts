@@ -15,7 +15,8 @@ export interface DexConfig {
 
 export type Env = Record<string, string | undefined>;
 
-export const DEFAULT_API_URL = "http://localhost:3000";
+/** The app's dev port (apps/web/package.json). 3000 would hit whatever else runs there. */
+export const DEFAULT_API_URL = "http://localhost:3100";
 
 export function configDir(env: Env): string {
   const xdg = env.XDG_CONFIG_HOME;

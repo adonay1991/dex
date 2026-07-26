@@ -25,7 +25,7 @@ export function SharePanel({ decisionId }: { decisionId: string }) {
           </code>
           <CopyLink url={state.url} label="Copy share link" />
           <p className="text-[11px] text-neutral-600">
-            Shown once. Read-only, expires automatically, revocable from Settings.
+            Shown once. Read-only, expires automatically, revocable from Settings → Share links.
           </p>
         </div>
       ) : (

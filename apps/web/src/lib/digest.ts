@@ -1,5 +1,6 @@
 import "server-only";
 import { formatDecisionRef } from "@dex/core";
+import { appUrl as appUrlOf } from "@/lib/app-url";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 // Weekly digest + "decisions this week" — the payoff loop (DESIGN §7): the ONE push
@@ -31,7 +32,7 @@ export interface WorkspaceDigest {
 
 export async function buildWorkspaceDigest(wsSlug: string): Promise<WorkspaceDigest | null> {
   const db = createAdminClient();
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "";
+  const base = appUrlOf();
 
   const { data: ws } = await db
     .from("workspace")
@@ -94,7 +95,7 @@ export async function buildWorkspaceDigest(wsSlug: string): Promise<WorkspaceDig
     if (!rows?.length) return;
     lines.push(`**${header}**`);
     for (const r of rows) {
-      lines.push(`- ${link(appUrl, ws.slug, r.number, r.title)}${suffix ? ` — ${suffix(r)}` : ""}`);
+      lines.push(`- ${link(base, ws.slug, r.number, r.title)}${suffix ? ` — ${suffix(r)}` : ""}`);
     }
     lines.push("");
   };
@@ -117,7 +118,7 @@ export async function buildWorkspaceDigest(wsSlug: string): Promise<WorkspaceDig
     for (const d of consequences) {
       if (seen.has(d.number)) continue;
       seen.add(d.number);
-      lines.push(`- ${link(appUrl, ws.slug, d.number, d.title)}`);
+      lines.push(`- ${link(base, ws.slug, d.number, d.title)}`);
     }
     lines.push("");
   }
@@ -137,14 +138,33 @@ export async function buildWorkspaceDigest(wsSlug: string): Promise<WorkspaceDig
   return { markdown: lines.join("\n"), counts };
 }
 
-/** Best-effort push to a Teams incoming webhook. No-op when the env var is absent. */
-export async function pushDigestToTeams(markdown: string): Promise<boolean> {
-  const webhook = process.env.TEAMS_WEBHOOK_URL;
+/**
+ * Webhook for a specific workspace. Per-workspace first
+ * (`TEAMS_WEBHOOK_URL_<SLUG_UPPER>`), then the global one — but the global URL only
+ * applies to the workspace named in `TEAMS_WEBHOOK_WORKSPACE`. Without that guard, the
+ * Monday a second workspace exists its digest lands in the other team's channel.
+ */
+export function teamsWebhookFor(wsSlug: string): string | null {
+  const specific = process.env[`TEAMS_WEBHOOK_URL_${wsSlug.toUpperCase().replace(/-/g, "_")}`];
+  if (specific) return specific;
+  const global = process.env.TEAMS_WEBHOOK_URL;
+  if (!global) return null;
+  const target = process.env.TEAMS_WEBHOOK_WORKSPACE;
+  return target && target === wsSlug ? global : null;
+}
+
+/** Best-effort push. Returns false when there is no webhook or the call fails. */
+export async function pushDigestToTeams(markdown: string, wsSlug: string): Promise<boolean> {
+  const webhook = teamsWebhookFor(wsSlug);
   if (!webhook) return false;
-  const res = await fetch(webhook, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ text: markdown }),
-  });
-  return res.ok;
+  try {
+    const res = await fetch(webhook, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ text: markdown }),
+    });
+    return res.ok;
+  } catch {
+    return false; // a DNS/network failure must not abort the remaining workspaces
+  }
 }

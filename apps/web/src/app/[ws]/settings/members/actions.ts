@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { generateInvitationToken } from "@/lib/api/token-crypto";
+import { appUrl } from "@/lib/app-url";
 import { createClient } from "@/lib/supabase/server";
 
 // Invitations are created with the SESSION client on purpose: the "admins create
@@ -62,7 +63,7 @@ export async function inviteMember(_prev: InviteState, formData: FormData): Prom
 
   revalidatePath(`/${workspaceSlug}/settings/members`);
   return {
-    inviteUrl: `${process.env.NEXT_PUBLIC_APP_URL ?? ""}/invite/${invitation.plaintext}`,
+    inviteUrl: `${appUrl()}/invite/${invitation.plaintext}`,
     email,
   };
 }

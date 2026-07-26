@@ -153,6 +153,7 @@ export default async function WorkspaceLayout({
           { label: "Open Health", href: `/${workspace.slug}/health` },
           { label: "Settings · tokens", href: `/${workspace.slug}/settings/tokens` },
           { label: "Settings · members", href: `/${workspace.slug}/settings/members` },
+          { label: "Settings · share links", href: `/${workspace.slug}/settings/shares` },
           ...(projects ?? []).map((p) => ({
             label: `Go to ${p.name}`,
             href: `/${workspace.slug}/${p.slug}`,

@@ -34,6 +34,19 @@ const READ_SCOPES = ["capture", "decisions:read"] as const;
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 200;
 
+/**
+ * Transitional event types an agent token must never append (contract §4.8): they would
+ * promote a capture out of `draft` and past the human triage queue. Agents may still
+ * record everything that does NOT move the status — clarifications, consequences, notes.
+ */
+const AGENT_FORBIDDEN_EVENT_TYPES: readonly string[] = [
+  "proposed",
+  "decided",
+  "challenged",
+  "reaffirmed",
+  "reverted",
+];
+
 function firstIssue(error: z.ZodError): string {
   const issue = error.issues[0];
   if (!issue) return "invalid input";
@@ -143,7 +156,16 @@ decisionRoutes.post("/decisions", requireScope(...WRITE_SCOPES), async (c) => {
         number: number;
         status: string;
         title: string;
+        workspace_id: string;
       } | null;
+      // DEC-n is per workspace: replaying a key against a different workspace would
+      // build a permalink pointing at somebody else's decision.
+      if (row && row.workspace_id !== workspace.id) {
+        return apiError(
+          "validation_error",
+          "this Idempotency-Key was already used in another workspace",
+        );
+      }
       if (row) {
         return Response.json({
           decision: {
@@ -211,12 +233,51 @@ decisionRoutes.post("/decisions", requireScope(...WRITE_SCOPES), async (c) => {
 
   // Recorded as soon as the decision exists, not at the end: if a later step fails, a
   // retry with the same key must return this decision instead of creating a twin.
+  // The PK on (token_id, idem_key) is what settles a genuine race — two concurrent
+  // requests with the same key both get here, and the loser must hand back the winner's
+  // decision and delete its own, or the client ends up with a twin it can never reach.
   if (idempotencyKey) {
-    await admin.from("api_idempotency").insert({
+    const { error: claimError } = await admin.from("api_idempotency").insert({
       token_id: c.get("tokenId"),
       idem_key: idempotencyKey,
       decision_id: decision.id,
     });
+    if (claimError) {
+      const { data: winner } = await admin
+        .from("api_idempotency")
+        .select("decision_id")
+        .eq("token_id", c.get("tokenId"))
+        .eq("idem_key", idempotencyKey)
+        .maybeSingle();
+      await admin.from("decision").delete().eq("id", decision.id);
+      if (winner?.decision_id) {
+        const { data: existing } = await client
+          .from("decision")
+          .select("id, number, title, status, workspace_id")
+          .eq("id", winner.decision_id)
+          .maybeSingle();
+        const row = existing as {
+          id: string;
+          number: number;
+          title: string;
+          status: string;
+          workspace_id: string;
+        } | null;
+        if (row && row.workspace_id === workspace.id) {
+          return Response.json({
+            decision: {
+              id: row.id,
+              number: row.number,
+              ref: formatDecisionRef(row.number),
+              url: decisionUrl(workspace.slug, row.number),
+              status: row.status,
+              title: row.title,
+            },
+          });
+        }
+      }
+      return apiError("internal", "could not settle the idempotency claim — retry");
+    }
   }
 
   const { error: eventError } = await client.from("decision_event").insert({
@@ -365,13 +426,14 @@ decisionRoutes.get("/decisions/:ref", requireScope(...READ_SCOPES), async (c) =>
       .order("created_at"),
     client
       .from("decision_relation")
-      .select("relation_type, note, from_decision_id, to_decision_id")
+      .select("id, relation_type, note, from_decision_id, to_decision_id")
       .or(`from_decision_id.eq.${decision.id},to_decision_id.eq.${decision.id}`),
   ]);
 
   const relationRows =
     (relations as
       | {
+          id: string;
           relation_type: string;
           note: string | null;
           from_decision_id: string;
@@ -398,17 +460,20 @@ decisionRoutes.get("/decisions/:ref", requireScope(...READ_SCOPES), async (c) =>
     decision: serializeDecision(decision, workspace.slug, projectSlug),
     events: ((events as EventRow[] | null) ?? []).sort(byTimeline).map(serializeEvent),
     evidence: ((evidence as EvidenceRow[] | null) ?? []).map(serializeEvidence),
+    // Wire names match @dex/api-client's RelationRecord — the CLI is the only consumer
+    // and a silent shape drift here prints "undefined" in `dex show`.
     relations: relationRows.map((r) => {
       const outgoing = r.from_decision_id === decision.id;
-      const otherId = outgoing ? r.to_decision_id : r.from_decision_id;
-      const other = others.get(otherId);
+      const targetId = outgoing ? r.to_decision_id : r.from_decision_id;
+      const target = others.get(targetId);
       return {
-        type: r.relation_type,
-        direction: outgoing ? "from" : "to",
+        id: r.id,
+        relationType: r.relation_type,
+        direction: outgoing ? "outgoing" : "incoming",
         note: r.note,
-        otherId,
-        otherRef: other ? formatDecisionRef(other.number) : null,
-        otherTitle: other?.title ?? null,
+        targetId,
+        targetRef: target ? formatDecisionRef(target.number) : undefined,
+        targetTitle: target?.title ?? null,
       };
     }),
   });
@@ -430,6 +495,16 @@ decisionRoutes.post("/decisions/:id/events", requireScope(...WRITE_SCOPES), asyn
   const parsed = eventAppendInputSchema.safeParse(body);
   if (!parsed.success) return apiError("validation_error", firstIssue(parsed.error));
   const input = parsed.data;
+
+  // Contract §4.8: an agent captures, a human decides. Gating only the creation call was
+  // not enough — appending a transitional event promotes the draft all the same and the
+  // triage queue never sees it. RLS enforces the same rule underneath.
+  if (isAgent && AGENT_FORBIDDEN_EVENT_TYPES.includes(input.eventType)) {
+    return apiError(
+      "insufficient_scope",
+      `agent tokens cannot append "${input.eventType}" — promoting a capture is a human gesture`,
+    );
+  }
 
   const links = parseLinks(input.links);
   if ("badRef" in links) {

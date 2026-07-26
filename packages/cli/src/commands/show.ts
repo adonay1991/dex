@@ -1,4 +1,5 @@
 import type { DecisionEventRecord, EvidenceRecord, RelationRecord } from "@dex/api-client";
+import { resolveRetractedIds } from "@dex/core";
 import { type FlagDefs, flagBool, flagString } from "../args";
 import { openSession, resolveWorkspaceContext } from "../client";
 import type { Ctx } from "../ctx";
@@ -102,10 +103,17 @@ export async function runShow(ctx: Ctx): Promise<number> {
   }
 
   if (detail.events.length > 0) {
-    const retracted = new Set(
-      detail.events
-        .filter((event) => event.eventType === "retracted" && event.retractsEventId)
-        .map((event) => event.retractsEventId as string),
+    // Same resolution as the projection: retracting a retraction reinstates its target,
+    // so a flat pass would mark as retracted an event the status says is in force.
+    const retracted = resolveRetractedIds(
+      detail.events.map((event) => ({
+        id: event.id,
+        eventType: event.eventType,
+        occurredAt: event.occurredAt,
+        recordedAt: event.recordedAt ?? event.occurredAt,
+        seq: event.seq,
+        retractsEventId: event.retractsEventId ?? null,
+      })),
     );
     ctx.out("");
     ctx.out(`Timeline (${detail.events.length})`);

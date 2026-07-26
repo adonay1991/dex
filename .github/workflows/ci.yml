@@ -15,6 +15,13 @@ jobs:
       - run: bun run lint
       - run: bun run typecheck
       - run: bun test
+      # `use server` exports that are not async functions pass lint+typecheck and only
+      # break at build — without this step the first place that shows up is production.
+      - run: bun run --filter '@dex/web' build
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: build-time-placeholder
+          NEXT_PUBLIC_APP_URL: http://localhost:3100
 
   db:
     runs-on: ubuntu-latest

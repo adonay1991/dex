@@ -309,7 +309,32 @@ dark mode por tokens semánticos con variantes `dark:` explícitas en badges (go
       índice de invitaciones case-insensitive, tipos de bun por paquete. Matriz RLS ampliada con
       negativos de UPDATE/DELETE/INSERT + anon + RPC sin auth. Estado final: 38 tests verdes,
       migración desde cero + RLS **PASS**.
-- [ ] F1 — walking skeleton (§9): auth + invitación, quick-add + timeline + detalle, `dex` real,
-      export. Primera migración de dominio (`decision`, `decision_event`, …) con
-      `recompute_decision_status` espejo byte-a-byte del reference TS de `@dex/core`.
-- [ ] Backfill de los 3 casos de Casara como contenido semilla (primer día con la app usable).
+- [x] **F1 — walking skeleton** (2026-07-26, commit `c1065fe`): migración de dominio
+      (`decision`, `decision_event` append-only, `evidence`, participantes con
+      `external_party`, relaciones, inbox de captura) con `recompute_decision_status`
+      espejo del reference TS y su propio suite de comportamiento
+      (`supabase/tests/domain_behavior_test.sql`, que re-ejecuta el spec de `@dex/core`
+      con INSERTs reales); RPCs `supersede_decision`/`merge_decision`/`redact_*`/
+      `emit_review_due`; app Next.js (auth, shell, timeline con filtros en URL, detalle en
+      3 capas con composer, quick-add, permalink uuid); API `/api/v1` en Hono (PAT→JWT con
+      scopes, rate limit, idempotencia, dedupe 409, export JSONL/markdown); CLI `dex` con
+      envelope `--json` y exit codes estables (5 = duplicado, la clave para agentes);
+      **backfill de los 3 casos de casara** como semilla (DEC-1..DEC-6, con el
+      `conflicts_with` entre el drop del constraint y el acuerdo del CRM, y las dos cadenas
+      de supersede).
+- [x] **F2 — captura asistida**: skill `dex-extract` (extracción por sesión de Claude, sin
+      API key, mismo contrato que la vía in-app), cola de triage de drafts de agente
+      (promoción = gesto humano), digest semanal (markdown + webhook de Teams opcional)
+      tras `CRON_SECRET`, con `vercel.json` declarando el cron.
+- [x] **F3 — superficie de equipo**: Health (workarounds vencidos, challenged, consecuencias
+      90d, decididas sin evidencia, conflictos, acuerdos rancios) con acciones inline y
+      "Copy as summary"; share-links de solo lectura para contrapartes sin cuenta;
+      importador de ADRs; ⌘K que encuentra también por referencia de evidencia.
+- [x] Verificación e2e (2026-07-26): lint limpio, typecheck 4/4, 136 tests, `next build`,
+      3 suites SQL en PASS, y smoke real CLI→API→BD (crear, idempotencia, dedupe 409,
+      eventos, export, exit codes 0/1/3/4/5). Hallazgo corregido en el smoke: el trigger
+      append-only bloqueaba también el DELETE en cascada, dejando las decisiones
+      imborrables incluso para admin/service-role (migración `20260726090000`).
+- [ ] Acciones del operador antes del despliegue real: ver `docs/OPERATOR.md` §3
+      (repo remoto, proyecto Supabase cloud + Pro, Vercel, OAuth Microsoft/Google,
+      webhook de Teams, `ANTHROPIC_API_KEY` si se quiere extracción in-app).

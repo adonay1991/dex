@@ -1,5 +1,6 @@
 import { formatDecisionRef } from "@dex/core";
 import { NextResponse } from "next/server";
+import { sanitizeSearch } from "@/lib/decisions";
 import { createClient } from "@/lib/supabase/server";
 
 export const runtime = "nodejs";
@@ -19,15 +20,22 @@ export async function GET(request: Request, ctx: { params: Promise<{ ws: string 
     .maybeSingle();
   if (!workspace) return NextResponse.json({ results: [] }, { status: 404 });
 
-  const [{ data: ranked }, { data: evidenceHits }] = await Promise.all([
-    supabase.rpc("search_decisions", { p_workspace: workspace.id, p_q: q }),
+  // A comma or parenthesis in the query is PostgREST filter syntax, not text: without
+  // sanitizing, searching a real title like "unique(campaignId, contactId)" breaks the
+  // filter and the evidence hits vanish silently.
+  const term = sanitizeSearch(q);
+  if (term.length < 2) return NextResponse.json({ results: [] });
+
+  const [{ data: ranked }, { data: evidenceHits, error: evidenceError }] = await Promise.all([
+    supabase.rpc("search_decisions", { p_workspace: workspace.id, p_q: term }),
     supabase
       .from("evidence")
       .select("decision_id, kind, external_ref, title")
       .eq("workspace_id", workspace.id)
-      .or(`external_ref.ilike.%${q}%,title.ilike.%${q}%`)
+      .or(`external_ref.ilike.%${term}%,title.ilike.%${term}%`)
       .limit(10),
   ]);
+  if (evidenceError) console.error("evidence search failed", evidenceError.message);
 
   const ids = new Set<string>();
   for (const r of ranked ?? []) ids.add(r.decision_id as string);

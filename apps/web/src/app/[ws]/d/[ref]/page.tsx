@@ -8,6 +8,7 @@ import { HeaderEditor } from "@/components/header-editor";
 import { EvidenceInput, RelationInput } from "@/components/rail-forms";
 import { SharePanel } from "@/components/share-panel";
 import { SupersedePanel } from "@/components/supersede-panel";
+import { appUrl } from "@/lib/app-url";
 import {
   actorName,
   DECISION_COLUMNS,
@@ -141,7 +142,7 @@ export default async function DecisionDetailPage({
   }
 
   const path = decisionPath(ws, decision.number);
-  const permalink = `${(process.env.NEXT_PUBLIC_APP_URL ?? "").replace(/\/$/, "")}${path}`;
+  const permalink = `${appUrl()}${path}`;
   const overdue = isReviewOverdue(decision.status, decision.review_by);
 
   const relations = [

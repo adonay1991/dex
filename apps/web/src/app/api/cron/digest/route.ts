@@ -3,6 +3,7 @@ import { buildWorkspaceDigest, pushDigestToTeams } from "@/lib/digest";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const runtime = "nodejs";
+export const maxDuration = 60;
 
 // Weekly digest endpoint. Wire it to a scheduler (Vercel cron: weekly) with
 // Authorization: Bearer $CRON_SECRET. Manual run:
@@ -22,12 +23,21 @@ export async function GET(request: Request) {
     ? { data: [{ slug: only }] }
     : await db.from("workspace").select("slug");
 
+  // One failing workspace must not starve the rest: Vercel crons do not retry.
   const results: Record<string, unknown> = {};
   for (const ws of workspaces ?? []) {
-    const digest = await buildWorkspaceDigest(ws.slug);
-    if (!digest) continue;
-    const pushed = await pushDigestToTeams(digest.markdown);
-    results[ws.slug] = { counts: digest.counts, pushedToTeams: pushed, markdown: digest.markdown };
+    try {
+      const digest = await buildWorkspaceDigest(ws.slug);
+      if (!digest) continue;
+      const pushed = await pushDigestToTeams(digest.markdown, ws.slug);
+      results[ws.slug] = {
+        counts: digest.counts,
+        pushedToTeams: pushed,
+        markdown: digest.markdown,
+      };
+    } catch (error) {
+      results[ws.slug] = { error: error instanceof Error ? error.message : "unknown error" };
+    }
   }
 
   return NextResponse.json({ ok: true, results });

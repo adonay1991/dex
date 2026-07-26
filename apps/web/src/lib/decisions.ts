@@ -7,6 +7,7 @@ import {
   type EvidenceKind,
   isTerminal,
   type ParticipantRole,
+  resolveRetractedIds,
 } from "@dex/core";
 import type { createClient } from "@/lib/supabase/server";
 
@@ -171,15 +172,22 @@ export function latestEvent<T extends EventOrder>(events: readonly T[]): T | und
   return sortEventsForThread(events).at(-1);
 }
 
-/** Ids of events that another event effectively retracts (rendered struck through). */
+/**
+ * Ids of events effectively retracted (rendered struck through). Delegates to @dex/core
+ * so the thread agrees with the projection: retracting a retraction reinstates its
+ * target, and a naive pass would strike an event the header says is in force.
+ */
 export function retractedEventIds(events: readonly EventRow[]): Set<string> {
-  const retracted = new Set<string>();
-  for (const event of events) {
-    if (event.event_type === "retracted" && event.retracts_event_id) {
-      retracted.add(event.retracts_event_id);
-    }
-  }
-  return retracted;
+  return resolveRetractedIds(
+    events.map((e) => ({
+      id: e.id,
+      eventType: e.event_type,
+      occurredAt: e.occurred_at,
+      recordedAt: e.recorded_at,
+      seq: e.seq,
+      retractsEventId: e.retracts_event_id,
+    })),
+  );
 }
 
 export interface CurrentPointer {

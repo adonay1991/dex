@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { extendReview, reaffirmDecision } from "@/actions/health";
 import { CopyLink } from "@/components/copy-link";
+import { appUrl } from "@/lib/app-url";
 import { buildHealthReport, type HealthRow, healthToMarkdown } from "@/lib/health";
 import { createClient } from "@/lib/supabase/server";
 
@@ -64,7 +65,7 @@ export default async function HealthPage({ params }: { params: Promise<{ ws: str
   if (!workspace) notFound();
 
   const report = await buildHealthReport(supabase, workspace.id);
-  const markdown = healthToMarkdown(report, process.env.NEXT_PUBLIC_APP_URL ?? "", workspace.slug);
+  const markdown = healthToMarkdown(report, appUrl(), workspace.slug);
 
   const sections: Array<[string, HealthRow[], ((r: HealthRow) => string | undefined)?, boolean?]> =
     [

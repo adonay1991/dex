@@ -1,11 +1,12 @@
 import { decisionPath, formatDecisionRef } from "@dex/core";
+import { appUrl } from "@/lib/app-url";
 import type { DecisionRow } from "./resolve";
 
 // snake_case rows in, camelCase JSON out. The wire shape is the contract the CLI is
 // written against, so it lives in exactly one place.
 
 export function decisionUrl(workspaceSlug: string, number: number): string {
-  const base = process.env.NEXT_PUBLIC_APP_URL ?? "";
+  const base = appUrl();
   return `${base}${decisionPath(workspaceSlug, number)}`;
 }
 

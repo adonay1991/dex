@@ -38,11 +38,22 @@ interface ParsedAdr {
 
 function section(md: string, names: string[]): string | undefined {
   for (const name of names) {
-    const re = new RegExp(`^#{2,3}\\s+${name}\\s*$([\\s\\S]*?)(?=^#{1,3}\\s|\\Z)`, "im");
+    // `\Z` is not an anchor in JavaScript — it matches a literal "Z", which silently
+    // truncated any section containing one ("We adopt Zod v4" → "We adopt") and dropped
+    // the last section of a file entirely. `$(?![\s\S])` is the real end-of-string.
+    const re = new RegExp(`^#{2,3}\\s+${name}\\s*$([\\s\\S]*?)(?=^#{1,3}\\s|$(?![\\s\\S]))`, "im");
     const m = re.exec(md);
     if (m?.[1]?.trim()) return m[1].trim();
   }
   return undefined;
+}
+
+/** Rejects impossible dates (2026-99-99) that would blow up the timestamptz cast later. */
+function validDate(iso: string | undefined): string | undefined {
+  if (!iso) return undefined;
+  const d = new Date(`${iso}T00:00:00Z`);
+  if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== iso) return undefined;
+  return iso;
 }
 
 function parseAdr(md: string, fallbackDate: Date): ParsedAdr | null {
@@ -72,7 +83,8 @@ function parseAdr(md: string, fallbackDate: Date): ParsedAdr | null {
   }
 
   const dateInBody = /\b(\d{4}-\d{2}-\d{2})\b/.exec(md)?.[1];
-  const occurredAt = `${fmDate ?? dateInBody ?? fallbackDate.toISOString().slice(0, 10)}T12:00:00Z`;
+  const day = validDate(fmDate) ?? validDate(dateInBody) ?? fallbackDate.toISOString().slice(0, 10);
+  const occurredAt = `${day}T12:00:00Z`;
 
   const decision = section(md, ["Decision Outcome", "Decision"]);
   const context = section(md, ["Context and Problem Statement", "Context"]);
@@ -174,22 +186,39 @@ for (const name of (await readdir(dir)).filter((f) => f.endsWith(".md")).sort())
       body: parsed.terminalNote,
     });
   }
+  // An import that swallows errors leaves decisions with no events (status draft) while
+  // reporting success — worse than failing loudly.
+  let failed = false;
   for (const ev of events) {
-    await db.from("decision_event").insert({
+    const { error: eventError } = await db.from("decision_event").insert({
       decision_id: decision.id,
       workspace_id: ws.id,
       ...ev,
       actor_kind: "user",
       actor_user_id: owner.user_id,
     });
+    if (eventError) {
+      console.error(`! ${name}: event ${ev.event_type} failed —`, eventError.message);
+      failed = true;
+    }
   }
-  await db.from("evidence").insert({
+  const { error: evidenceError } = await db.from("evidence").insert({
     workspace_id: ws.id,
     decision_id: decision.id,
     kind: "document",
     title: `Imported from ${name}`,
     created_by: owner.user_id,
   });
+  if (evidenceError) {
+    console.error(`! ${name}: evidence failed —`, evidenceError.message);
+    failed = true;
+  }
+
+  if (failed) {
+    console.error(`! ${name}: imported incomplete as DEC-${decision.number} — review it`);
+    skipped++;
+    continue;
+  }
 
   console.log(`+ DEC-${decision.number} ${parsed.title}`);
   imported++;

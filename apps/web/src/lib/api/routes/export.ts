@@ -50,6 +50,27 @@ interface RelationRow {
   to_decision_id: string;
 }
 
+/**
+ * Children must paginate too: a bare `.in()` is silently truncated at PostgREST's
+ * max-rows (1000 by default). This endpoint is the anti-lock-in guarantee — a truncated
+ * export is a backup that looks complete and is not.
+ */
+async function fetchAllPages<T>(
+  build: (
+    from: number,
+    to: number,
+  ) => PromiseLike<{ data: unknown; error: { message: string } | null }>,
+): Promise<T[]> {
+  const all: T[] = [];
+  for (let offset = 0; ; offset += PAGE_SIZE) {
+    const { data, error } = await build(offset, offset + PAGE_SIZE - 1);
+    if (error) throw new Error(error.message);
+    const page = (data as T[] | null) ?? [];
+    all.push(...page);
+    if (page.length < PAGE_SIZE) return all;
+  }
+}
+
 async function fetchChildren(client: SupabaseClient, ids: string[]) {
   const events: EventRow[] = [];
   const evidence: EvidenceRow[] = [];
@@ -57,21 +78,36 @@ async function fetchChildren(client: SupabaseClient, ids: string[]) {
 
   for (const batch of chunk(ids)) {
     const [eventPage, evidencePage, relationPage] = await Promise.all([
-      client
-        .from("decision_event")
-        .select(`decision_id, ${EVENT_COLUMNS}`)
-        .in("decision_id", batch),
-      client.from("evidence").select(EVIDENCE_COLUMNS).in("decision_id", batch),
-      client
-        .from("decision_relation")
-        .select("relation_type, note, from_decision_id, to_decision_id")
-        .in("from_decision_id", batch),
+      fetchAllPages<EventRow & { decision_id: string }>((from, to) =>
+        client
+          .from("decision_event")
+          .select(`decision_id, ${EVENT_COLUMNS}`)
+          .in("decision_id", batch)
+          .order("decision_id")
+          .order("seq")
+          .range(from, to),
+      ),
+      fetchAllPages<EvidenceRow>((from, to) =>
+        client
+          .from("evidence")
+          .select(EVIDENCE_COLUMNS)
+          .in("decision_id", batch)
+          .order("decision_id")
+          .order("created_at")
+          .range(from, to),
+      ),
+      fetchAllPages<RelationRow>((from, to) =>
+        client
+          .from("decision_relation")
+          .select("relation_type, note, from_decision_id, to_decision_id")
+          .in("from_decision_id", batch)
+          .order("from_decision_id")
+          .range(from, to),
+      ),
     ]);
-    events.push(
-      ...(((eventPage.data as (EventRow & { decision_id: string })[] | null) ?? []) as EventRow[]),
-    );
-    evidence.push(...((evidencePage.data as EvidenceRow[] | null) ?? []));
-    relations.push(...((relationPage.data as RelationRow[] | null) ?? []));
+    events.push(...(eventPage as EventRow[]));
+    evidence.push(...evidencePage);
+    relations.push(...relationPage);
   }
 
   return { events, evidence, relations };

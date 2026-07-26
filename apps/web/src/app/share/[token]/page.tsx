@@ -1,4 +1,4 @@
-import { formatDecisionRef } from "@dex/core";
+import { formatDecisionRef, resolveRetractedIds } from "@dex/core";
 import { notFound } from "next/navigation";
 import { sha256Hex } from "@/lib/hash";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -45,7 +45,7 @@ export default async function SharedDecisionPage({
       .maybeSingle(),
     db
       .from("decision_event")
-      .select("id, seq, event_type, body, occurred_at, recorded_at, actor_kind")
+      .select("id, seq, event_type, body, occurred_at, recorded_at, actor_kind, retracts_event_id")
       .eq("decision_id", link.decision_id)
       .order("occurred_at")
       .order("seq"),
@@ -56,6 +56,17 @@ export default async function SharedDecisionPage({
   ]);
 
   if (!decision) notFound();
+
+  const retracted = resolveRetractedIds(
+    (events ?? []).map((e) => ({
+      id: e.id,
+      eventType: e.event_type,
+      occurredAt: e.occurred_at,
+      recordedAt: e.recorded_at,
+      seq: e.seq,
+      retractsEventId: e.retracts_event_id,
+    })),
+  );
 
   return (
     <main className="mx-auto max-w-3xl p-8">
@@ -118,24 +129,36 @@ export default async function SharedDecisionPage({
           Timeline
         </h2>
         <ol className="space-y-3 border-l border-neutral-800 pl-4">
-          {(events ?? []).map((ev) => (
-            <li key={ev.id} className="relative">
-              <span className="absolute -left-[21px] top-1.5 h-2 w-2 rounded-full bg-neutral-600" />
-              <div className="text-xs text-neutral-500">
-                <span className="uppercase text-neutral-400">
-                  {ev.event_type.replace(/_/g, " ")}
-                </span>{" "}
-                · {fmt(ev.occurred_at)}
-                {Date.parse(ev.recorded_at) - Date.parse(ev.occurred_at) > 7 * 86_400_000
-                  ? ` · recorded ${fmt(ev.recorded_at)}`
-                  : ""}
-                {ev.actor_kind === "system" ? " · system" : ""}
-              </div>
-              {ev.body ? (
-                <p className="mt-0.5 whitespace-pre-wrap text-sm text-neutral-300">{ev.body}</p>
-              ) : null}
-            </li>
-          ))}
+          {(events ?? []).map((ev) => {
+            // An external reader has the least context: a retracted event must never
+            // read as current.
+            const isRetracted = retracted.has(ev.id);
+            return (
+              <li key={ev.id} className="relative">
+                <span className="absolute -left-[21px] top-1.5 h-2 w-2 rounded-full bg-neutral-600" />
+                <div className="text-xs text-neutral-500">
+                  <span className="uppercase text-neutral-400">
+                    {ev.event_type.replace(/_/g, " ")}
+                  </span>{" "}
+                  · {fmt(ev.occurred_at)}
+                  {Date.parse(ev.recorded_at) - Date.parse(ev.occurred_at) > 7 * 86_400_000
+                    ? ` · recorded ${fmt(ev.recorded_at)}`
+                    : ""}
+                  {ev.actor_kind === "system" ? " · system" : ""}
+                  {isRetracted ? <span className="text-amber-500"> · retracted</span> : null}
+                </div>
+                {ev.body ? (
+                  <p
+                    className={`mt-0.5 whitespace-pre-wrap text-sm ${
+                      isRetracted ? "text-neutral-500 line-through" : "text-neutral-300"
+                    }`}
+                  >
+                    {ev.body}
+                  </p>
+                ) : null}
+              </li>
+            );
+          })}
         </ol>
       </section>
 

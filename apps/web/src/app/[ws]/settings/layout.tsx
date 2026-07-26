@@ -27,6 +27,13 @@ export default async function SettingsLayout({
         >
           Members
         </Link>
+        <Link
+          href={`/${ws}/settings/shares`}
+          prefetch={false}
+          className="text-neutral-300 hover:text-neutral-100"
+        >
+          Share links
+        </Link>
       </nav>
       <div className="mt-6">{children}</div>
     </div>

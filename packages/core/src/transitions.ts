@@ -83,7 +83,7 @@ export interface RecomputeOptions {
  * retracting a `retracted` event reinstates its target (append-only undo of an undo).
  * A retraction is ACTIVE unless it is itself the target of an active retraction.
  */
-function resolveRetractedIds(events: readonly ProjectableEvent[]): Set<string> {
+export function resolveRetractedIds(events: readonly ProjectableEvent[]): Set<string> {
   const retractions = events.filter(
     (e): e is ProjectableEvent & { retractsEventId: string } =>
       e.eventType === "retracted" && typeof e.retractsEventId === "string",

@@ -2,6 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { appUrl } from "@/lib/app-url";
 import { createClient } from "@/lib/supabase/server";
 
 const credentialsSchema = z.object({
@@ -37,7 +38,7 @@ export async function signUp(_prev: AuthState, formData: FormData): Promise<Auth
   const supabase = await createClient();
   const { error } = await supabase.auth.signUp({
     ...parsed.data,
-    options: { emailRedirectTo: `${process.env.NEXT_PUBLIC_APP_URL}/auth/callback` },
+    options: { emailRedirectTo: `${appUrl()}/auth/callback` },
   });
   if (error) return { error: error.message };
   // Local dev auto-confirms; cloud sends a confirmation email.

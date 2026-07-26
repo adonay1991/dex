@@ -2,6 +2,7 @@
 
 import { randomBytes } from "node:crypto";
 import { revalidatePath } from "next/cache";
+import { appUrl } from "@/lib/app-url";
 import { sha256Hex } from "@/lib/hash";
 import { createClient } from "@/lib/supabase/server";
 
@@ -15,7 +16,10 @@ export interface ShareState {
 
 export async function createShareLink(_prev: ShareState, formData: FormData): Promise<ShareState> {
   const decisionId = String(formData.get("decisionId"));
-  const days = Math.min(90, Math.max(1, Number(formData.get("days") ?? 30)));
+  // A Server Action is a public endpoint: `days=abc` would make Number() NaN and blow up
+  // the Date constructor with an uncaught RangeError.
+  const requested = Number(formData.get("days"));
+  const days = Number.isFinite(requested) ? Math.min(90, Math.max(1, Math.trunc(requested))) : 30;
   const supabase = await createClient();
 
   const {
@@ -42,7 +46,7 @@ export async function createShareLink(_prev: ShareState, formData: FormData): Pr
   if (error) return { error: error.message };
 
   revalidatePath("/", "layout");
-  return { url: `${process.env.NEXT_PUBLIC_APP_URL}/share/${token}` };
+  return { url: `${appUrl()}/share/${token}` };
 }
 
 export async function revokeShareLink(formData: FormData) {

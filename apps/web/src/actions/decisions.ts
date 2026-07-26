@@ -12,6 +12,7 @@ import {
 } from "@dex/core";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { appUrl } from "@/lib/app-url";
 import { type Db, getProject, getWorkspaceBySlug } from "@/lib/decisions";
 import { createClient } from "@/lib/supabase/server";
 
@@ -79,7 +80,7 @@ function friendly(error: PostgrestErrorLike | null | undefined, fallback: string
 }
 
 function absoluteUrl(path: string): string {
-  const base = (process.env.NEXT_PUBLIC_APP_URL ?? "").replace(/\/$/, "");
+  const base = appUrl();
   return `${base}${path}`;
 }
 

@@ -17,12 +17,13 @@ export async function promoteDraft(formData: FormData) {
     .maybeSingle();
   if (decision?.status !== "draft") return;
 
-  await supabase.from("decision_event").insert({
+  const { error } = await supabase.from("decision_event").insert({
     decision_id: decisionId,
     workspace_id: decision.workspace_id,
     event_type: "decided",
     body: "Promoted from draft after review.",
   });
+  if (error) throw new Error(`could not promote the draft: ${error.message}`);
 
   revalidatePath(`/${ws}/triage`);
 }
@@ -36,7 +37,7 @@ export async function promoteAllDrafts(formData: FormData) {
     .select("id")
     .eq("slug", ws)
     .maybeSingle();
-  if (!workspace) return;
+  if (!workspace) throw new Error("workspace not found");
 
   const { data: drafts } = await supabase
     .from("decision")
@@ -44,13 +45,19 @@ export async function promoteAllDrafts(formData: FormData) {
     .eq("workspace_id", workspace.id)
     .eq("status", "draft");
 
-  for (const d of drafts ?? []) {
-    await supabase.from("decision_event").insert({
-      decision_id: d.id,
-      workspace_id: workspace.id,
-      event_type: "decided",
-      body: "Promoted from draft after review (bulk).",
-    });
+  const rows = drafts ?? [];
+  if (rows.length > 0) {
+    // One round-trip, and a failure is reported instead of leaving half the queue
+    // promoted while the button looks like it worked.
+    const { error } = await supabase.from("decision_event").insert(
+      rows.map((d) => ({
+        decision_id: d.id,
+        workspace_id: workspace.id,
+        event_type: "decided" as const,
+        body: "Promoted from draft after review (bulk).",
+      })),
+    );
+    if (error) throw new Error(`could not promote the drafts: ${error.message}`);
   }
 
   revalidatePath(`/${ws}/triage`);
@@ -69,12 +76,13 @@ export async function discardDraft(formData: FormData) {
     .maybeSingle();
   if (decision?.status !== "draft") return;
 
-  await supabase.from("decision_event").insert({
+  const { error } = await supabase.from("decision_event").insert({
     decision_id: decisionId,
     workspace_id: decision.workspace_id,
     event_type: "reverted",
     body: "Discarded in triage: not a decision worth keeping.",
   });
+  if (error) throw new Error(`could not discard the draft: ${error.message}`);
 
   revalidatePath(`/${ws}/triage`);
 }
