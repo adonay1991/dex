@@ -1,0 +1,122 @@
+import type { DecisionEventRecord, EvidenceRecord, RelationRecord } from "@dex/api-client";
+import { type FlagDefs, flagBool, flagString } from "../args";
+import { openSession, resolveWorkspaceContext } from "../client";
+import type { Ctx } from "../ctx";
+import { decisionUrl, normalizeRef } from "../decisions";
+import { EXIT, usageError } from "../errors";
+import { COMMON_FLAGS, CONTEXT_FLAGS, parseCommandArgs } from "../flags";
+import { emitHelp } from "../help";
+import { emitJsonOk, isoDate, paint, paintStatus, truncate } from "../output";
+
+export const SHOW_FLAGS = {
+  ...COMMON_FLAGS,
+  ...CONTEXT_FLAGS,
+} as const satisfies FlagDefs;
+
+/** Same ordering as the reference projection in @dex/core: instant, then record time. */
+function byOccurrence(a: DecisionEventRecord, b: DecisionEventRecord): number {
+  return (
+    Date.parse(a.occurredAt) - Date.parse(b.occurredAt) ||
+    Date.parse(a.recordedAt ?? a.occurredAt) - Date.parse(b.recordedAt ?? b.occurredAt) ||
+    a.seq - b.seq
+  );
+}
+
+function evidenceLabel(item: EvidenceRecord): string {
+  const target = item.externalRef ?? item.url ?? "";
+  if (item.excerpt) {
+    const quote = truncate(item.excerpt, 72);
+    return target ? `${target}  "${quote}"` : `"${quote}"`;
+  }
+  const url = item.url && item.url !== item.externalRef ? `  ${item.url}` : "";
+  return `${target}${url}`.trim();
+}
+
+function relationLabel(relation: RelationRecord): string {
+  const direction = relation.direction === "incoming" ? "←" : "→";
+  const target = relation.targetRef ?? relation.targetId ?? "?";
+  const title = relation.targetTitle ? `  ${truncate(relation.targetTitle, 60)}` : "";
+  return `${relation.relationType} ${direction} ${target}${title}`;
+}
+
+export async function runShow(ctx: Ctx): Promise<number> {
+  const { positionals, values } = parseCommandArgs(ctx, SHOW_FLAGS);
+  if (flagBool(values, "help")) return emitHelp(ctx, "show");
+
+  const target = positionals[0];
+  if (!target) throw usageError("missing decision ref — dex show DEC-42");
+
+  const { client, config } = await openSession(ctx);
+  const context = await resolveWorkspaceContext(ctx, config, {
+    workspace: flagString(values, "workspace"),
+    project: flagString(values, "project"),
+  });
+
+  const detail = await client.getDecision(normalizeRef(target), context.workspace);
+
+  if (ctx.json) {
+    emitJsonOk(ctx, detail);
+    return EXIT.OK;
+  }
+
+  const { decision } = detail;
+  const dim = (text: string) => paint(ctx.color, "dim", text);
+  const header = [
+    decision.ref,
+    paintStatus(ctx.color, decision.status),
+    decision.decisionType,
+    decision.projectSlug ?? context.project,
+  ].filter((part) => part !== undefined && part !== null && part !== "");
+  ctx.out(header.join(" · "));
+  ctx.out(paint(ctx.color, "bold", decision.title));
+
+  if (decision.statement) ctx.out(decision.statement);
+  if (decision.context) {
+    ctx.out("");
+    ctx.out("Context");
+    for (const line of decision.context.split("\n")) ctx.out(`  ${line}`);
+  }
+
+  const meta: string[] = [];
+  if (decision.reviewBy) meta.push(`review by ${decision.reviewBy}`);
+  if (decision.tags && decision.tags.length > 0) meta.push(`tags: ${decision.tags.join(", ")}`);
+  if (decision.mergedIntoRef) meta.push(`merged into ${decision.mergedIntoRef}`);
+  if (meta.length > 0) {
+    ctx.out("");
+    ctx.out(dim(meta.join(" · ")));
+  }
+  ctx.out(decisionUrl(client, context.workspace, decision));
+
+  if (detail.evidence.length > 0) {
+    ctx.out("");
+    ctx.out(`Evidence (${detail.evidence.length})`);
+    for (const item of detail.evidence) {
+      ctx.out(`  ${item.kind.padEnd(13)} ${evidenceLabel(item)}`.trimEnd());
+    }
+  }
+
+  if (detail.relations.length > 0) {
+    ctx.out("");
+    ctx.out(`Relations (${detail.relations.length})`);
+    for (const relation of detail.relations) ctx.out(`  ${relationLabel(relation)}`);
+  }
+
+  if (detail.events.length > 0) {
+    const retracted = new Set(
+      detail.events
+        .filter((event) => event.eventType === "retracted" && event.retractsEventId)
+        .map((event) => event.retractsEventId as string),
+    );
+    ctx.out("");
+    ctx.out(`Timeline (${detail.events.length})`);
+    for (const event of [...detail.events].sort(byOccurrence)) {
+      const mark = retracted.has(event.id) ? dim(" (retracted)") : "";
+      const label = `${isoDate(event.occurredAt)}  ${event.eventType.padEnd(20)}`;
+      const [first = "", ...rest] = (event.body ?? "").split("\n");
+      ctx.out(`  ${label}${first}${mark}`.trimEnd());
+      for (const line of rest) ctx.out(`  ${" ".repeat(label.length)}${line}`.trimEnd());
+    }
+  }
+
+  return EXIT.OK;
+}

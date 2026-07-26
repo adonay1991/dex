@@ -104,7 +104,13 @@ export const CAPTURE_SOURCE_KINDS = [
 export type CaptureSourceKind = (typeof CAPTURE_SOURCE_KINDS)[number];
 export const captureSourceKindSchema = z.enum(CAPTURE_SOURCE_KINDS);
 
-export const CANDIDATE_STATUSES = ["pending", "accepted", "merged", "discarded"] as const;
+export const CANDIDATE_STATUSES = [
+  "pending",
+  "accepted",
+  "merged",
+  "discarded",
+  "expired",
+] as const;
 export type CandidateStatus = (typeof CANDIDATE_STATUSES)[number];
 export const candidateStatusSchema = z.enum(CANDIDATE_STATUSES);
 

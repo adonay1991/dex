@@ -6,9 +6,11 @@
     "dex": "./src/index.ts"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "bun test"
   },
   "dependencies": {
+    "@dex/api-client": "workspace:*",
     "@dex/core": "workspace:*"
   },
   "devDependencies": {

@@ -25,7 +25,11 @@ jobs:
           version: latest
       # Applies every migration from scratch — fails on drift or broken SQL.
       - run: supabase db start
-      # RLS isolation matrix (rolls back; DB left clean).
-      - run: psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/rls_tenancy_test.sql
+      # SQL test suites (RLS matrix + domain behavior spec); each rolls back.
+      - run: |
+          for f in supabase/tests/*_test.sql; do
+            echo "== $f"
+            psql "$DB_URL" -v ON_ERROR_STOP=1 -f "$f"
+          done
         env:
           DB_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres

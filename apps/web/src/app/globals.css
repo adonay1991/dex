@@ -1,0 +1,8 @@
+@import "tailwindcss";
+
+@theme {
+  --color-status-draft: oklch(0.65 0.02 260);
+  --color-status-decided: oklch(0.55 0.15 150);
+  --color-status-challenged: oklch(0.6 0.16 60);
+  --color-status-terminal: oklch(0.55 0.03 260);
+}

@@ -1,32 +1,151 @@
 #!/usr/bin/env bun
-// dex CLI — F1 will implement the real command surface (DESIGN §6.1).
-// F0 stub: proves workspace wiring and pins the contract the CLI will speak.
+// dex — decision log CLI (DESIGN §6.1). Interface for humans AND agents: every command
+// speaks `--json` with a versioned envelope, never prompts, and exits with stable codes.
 
-import { formatDecisionRef, parseDecisionRef } from "@dex/core";
+import { ADD_FLAG_TOKENS, runAdd } from "./commands/add";
+import { runLogin, runLogout, runUse, runWhoami } from "./commands/auth";
+import { runConsequence, runEvent, runReaffirm } from "./commands/event";
+import { runExport } from "./commands/export";
+import { runId } from "./commands/id";
+import { runLink } from "./commands/link";
+import { runLs } from "./commands/ls";
+import { runOpen } from "./commands/open";
+import { runSearch } from "./commands/search";
+import { runShow } from "./commands/show";
+import { runSupersede } from "./commands/supersede";
+import { type Ctx, createCtx } from "./ctx";
+import { EXIT, type ExitCode, toCliError } from "./errors";
+import { commandHelp, emitHelp } from "./help";
+import { colorsEnabled, emitJsonError, emitJsonOk } from "./output";
+import { VERSION } from "./version";
 
-const VERSION = "0.0.0-f0";
+type CommandRunner = (ctx: Ctx) => Promise<number>;
 
-const argv = Bun.argv.slice(2);
+const COMMANDS: Record<string, CommandRunner> = {
+  add: runAdd,
+  ls: runLs,
+  search: runSearch,
+  show: runShow,
+  id: runId,
+  open: runOpen,
+  event: runEvent,
+  consequence: runConsequence,
+  reaffirm: runReaffirm,
+  link: runLink,
+  supersede: runSupersede,
+  export: runExport,
+  login: runLogin,
+  logout: runLogout,
+  whoami: runWhoami,
+  use: runUse,
+};
 
-if (argv[0] === "--version" || argv[0] === "-v") {
-  console.log(VERSION);
-  process.exit(0);
+export const COMMAND_NAMES = Object.keys(COMMANDS);
+
+/**
+ * `dex "<title>"` is the default command, but a bare unknown word must NOT become a
+ * decision: a title is either a phrase (contains whitespace) or comes with add flags.
+ * Anything else is treated as a mistyped command (exit 2).
+ */
+export function looksLikeTitle(first: string, rest: readonly string[]): boolean {
+  if (first.startsWith("-")) return false;
+  if (/\s/.test(first.trim())) return true;
+  return rest.some((token) => ADD_FLAG_TOKENS.includes(token.split("=")[0] ?? token));
 }
 
-if (argv[0] === "id" && argv[1]) {
-  const n = parseDecisionRef(argv[1]);
-  if (n === null) {
-    console.error(`error: "${argv[1]}" is not a valid decision ref (expected DEC-<n>)`);
-    process.exit(2);
+function suggestCommand(input: string): string | null {
+  const candidates = COMMAND_NAMES.filter(
+    (name) => name.startsWith(input.slice(0, 2)) || input.startsWith(name.slice(0, 2)),
+  );
+  return candidates[0] ?? null;
+}
+
+export interface RunOverrides extends Partial<Omit<Ctx, "argv">> {
+  stdoutIsTty?: boolean;
+}
+
+/** Entry point, exported so tests can drive it with injected io and transport. */
+export async function run(
+  argv: readonly string[],
+  overrides: RunOverrides = {},
+): Promise<ExitCode> {
+  const args = [...argv];
+  const env = overrides.env ?? process.env;
+  const json = overrides.json ?? args.includes("--json");
+  const stdoutIsTty = overrides.stdoutIsTty ?? process.stdout.isTTY === true;
+  const ctx = createCtx({
+    ...overrides,
+    argv: args.slice(1),
+    env,
+    json,
+    color: overrides.color ?? (!json && colorsEnabled(env, stdoutIsTty)),
+  });
+
+  const first = args[0];
+
+  if (first === undefined) return emitHelp(ctx);
+
+  if (first === "--version" || first === "-v") {
+    if (json) emitJsonOk(ctx, { version: VERSION });
+    else ctx.out(VERSION);
+    return EXIT.OK;
   }
-  console.log(formatDecisionRef(n));
-  process.exit(0);
+
+  if (first === "--help" || first === "-h" || first === "help") {
+    const topic = args[1];
+    if (topic && !commandHelp(topic)) {
+      const message = `no help topic for "${topic}"`;
+      if (json) emitJsonError(ctx, "usage", message);
+      else ctx.err(`error: ${message}`);
+      return EXIT.USAGE;
+    }
+    return emitHelp(ctx, topic);
+  }
+
+  let command = COMMANDS[first];
+  if (!command) {
+    if (looksLikeTitle(first, args.slice(1))) {
+      command = runAdd;
+      ctx.argv = args; // the title is the first positional of `add`
+    } else {
+      const hint = first.startsWith("-")
+        ? `unknown flag: ${first}`
+        : `unknown command: ${first}${
+            suggestCommand(first) ? ` (did you mean \`dex ${suggestCommand(first)}\`?)` : ""
+          }`;
+      // `dex --json ls` is a common reflex: point at the fix instead of the flag list.
+      const misplaced = args.find((token) => !token.startsWith("-") && token in COMMANDS);
+      const detail = first.startsWith("-")
+        ? misplaced
+          ? `flags go after the command: try \`dex ${misplaced} … ${first}\``
+          : 'flags go after the command or the title: dex "<title>" --json'
+        : 'to record a decision, quote the whole title: dex "<title>"';
+      if (json) emitJsonError(ctx, "usage", `${hint} — ${detail}`);
+      else {
+        ctx.err(`error: ${hint}`);
+        ctx.err(detail);
+      }
+      return EXIT.USAGE;
+    }
+  }
+
+  try {
+    return (await command(ctx)) as ExitCode;
+  } catch (error) {
+    const cliError = toCliError(error);
+    if (json) {
+      emitJsonError(ctx, cliError.code, cliError.message, cliError.extra);
+    } else if (cliError.code === "duplicate_suspected") {
+      // Not a crash: it is the dedupe answer, printed verbatim for the human/agent.
+      for (const line of cliError.message.split("\n")) ctx.err(line);
+    } else {
+      ctx.err(`error: ${cliError.message}`);
+      if (cliError.exitCode === EXIT.USAGE) ctx.err("run `dex help <command>` for usage");
+    }
+    return cliError.exitCode;
+  }
 }
 
-console.log(`dex ${VERSION} — decision log CLI (F0 scaffold)
-
-Planned commands (DESIGN §6.1): add (default), ls, search, show, open, id, event,
-consequence, reaffirm, link, relate, supersede, retro, export, login, token, use.
-
-Only \`dex id <ref>\` and \`dex --version\` work in this stub.`);
-process.exit(argv.length === 0 ? 0 : 2);
+if (import.meta.main) {
+  process.exitCode = await run(Bun.argv.slice(2));
+}

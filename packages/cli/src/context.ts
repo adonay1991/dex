@@ -1,0 +1,115 @@
+import { readFile } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
+import type { DexConfig } from "./config";
+
+// Zero-friction project context (DESIGN §6.1): a committed `.dex.toml` makes
+// `dex "…"` work with no flags inside any repo.
+//
+//   workspace = "atlax"
+//   project = "casara"
+//
+// Only those two keys are read; the file is parsed by hand (no TOML dependency).
+
+export const DEX_TOML = ".dex.toml";
+
+export interface DexTomlValues {
+  workspace?: string;
+  project?: string;
+}
+
+const KEY_LINE_RE = /^([A-Za-z_][A-Za-z0-9_-]*)\s*=\s*(.+)$/;
+
+function parseValue(raw: string): string | undefined {
+  const input = raw.trim();
+  const quote = input[0];
+  if (quote === '"' || quote === "'") {
+    const end = input.indexOf(quote, 1);
+    if (end < 0) return undefined;
+    const value = input.slice(1, end).trim();
+    return value === "" ? undefined : value;
+  }
+  // Unquoted: take up to a trailing comment.
+  const value = (input.split("#")[0] ?? "").trim();
+  return value === "" ? undefined : value;
+}
+
+export function parseDexToml(text: string): DexTomlValues {
+  const out: DexTomlValues = {};
+  for (const line of text.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (trimmed === "" || trimmed.startsWith("#") || trimmed.startsWith("[")) continue;
+    const match = KEY_LINE_RE.exec(trimmed);
+    if (!match) continue;
+    const key = match[1];
+    const value = parseValue(match[2] ?? "");
+    if (value === undefined) continue;
+    if (key === "workspace") out.workspace = value;
+    else if (key === "project") out.project = value;
+  }
+  return out;
+}
+
+export interface DexTomlFile {
+  path: string;
+  values: DexTomlValues;
+}
+
+/** Walks up from `startDir` to the filesystem root looking for `.dex.toml`. */
+export async function findDexToml(startDir: string): Promise<DexTomlFile | null> {
+  let dir = resolve(startDir);
+  for (;;) {
+    const path = join(dir, DEX_TOML);
+    try {
+      const text = await readFile(path, "utf8");
+      return { path, values: parseDexToml(text) };
+    } catch {
+      // keep walking up
+    }
+    const parent = dirname(dir);
+    if (parent === dir) return null;
+    dir = parent;
+  }
+}
+
+export interface ResolveContextInput {
+  explicitWorkspace?: string;
+  explicitProject?: string;
+  file?: DexTomlValues | null;
+  config: Pick<DexConfig, "defaultWorkspace" | "defaultProject">;
+}
+
+export interface WorkspaceContext {
+  workspace: string;
+  project?: string;
+}
+
+/**
+ * Precedence: explicit flags → `.dex.toml` → config defaults.
+ *
+ * The default project only applies when the workspace also came from the config (or
+ * matches it): pairing a repo's workspace with an unrelated default project would
+ * silently target the wrong tenant.
+ */
+export function resolveContext(input: ResolveContextInput): WorkspaceContext | null {
+  const workspace =
+    input.explicitWorkspace ?? input.file?.workspace ?? input.config.defaultWorkspace;
+  if (!workspace) return null;
+
+  let project = input.explicitProject ?? input.file?.project;
+  if (!project && workspace === input.config.defaultWorkspace) {
+    project = input.config.defaultProject;
+  }
+  return project ? { workspace, project } : { workspace };
+}
+
+/** `dex use atlax/casara` → `{ workspace: "atlax", project: "casara" }`. */
+export function parseUseTarget(target: string): WorkspaceContext | null {
+  const trimmed = target.trim();
+  if (trimmed === "") return null;
+  const parts = trimmed.split("/");
+  if (parts.length > 2) return null;
+  const workspace = parts[0]?.trim();
+  const project = parts[1]?.trim();
+  if (!workspace) return null;
+  return project ? { workspace, project } : { workspace };
+}
