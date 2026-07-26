@@ -173,6 +173,24 @@ export const record = {
       workspaceNotFound: "workspace not found",
       pickProject: "pick a project",
       projectNotFound: (slug: string) => `project "${slug}" not found`,
+      /**
+       * The contract's own validation messages, which live in @dex/core because the API and
+       * the CLI validate with the same schemas. Core stays language-agnostic — a package
+       * shared with a machine interface has no business carrying a dictionary — so the
+       * reading layer translates them, keyed by the exact English text core emits. An
+       * unmapped message falls through in English, which is visible; a blank would not be.
+       */
+      schema: {
+        "title must be at least 3 characters": "the title needs at least 3 characters",
+        "a workaround requires reviewBy (temporary debt must have a review date)":
+          "a workaround needs a review date: temporary debt with no date is permanent",
+        "this kind of entry needs something written in it":
+          "this kind of entry needs something written in it",
+        "a retraction must target a concrete event (retractsEventId)":
+          "a retraction has to name the entry it takes back",
+        "extending a review requires the new reviewBy date":
+          "extending a review needs the new date",
+      } as Record<string, string>,
       /** Fallback when a Zod issue arrives without a message of its own. */
       invalidInput: "invalid input",
       /** Postgres 42501 — RLS refused the write. */

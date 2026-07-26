@@ -77,8 +77,19 @@ function dateToInstant(date: string | undefined): string | undefined {
 
 // The issue text itself comes from the schemas in @dex/core, which are shared with the CLI
 // and are still English-only: `fallback` is the one part of it this app owns.
-function firstIssue(error: { issues: readonly { message: string }[] }, fallback: string): string {
-  return error.issues[0]?.message ?? fallback;
+/**
+ * The first thing wrong, said in the reader's language. Schema messages come from
+ * @dex/core in English (the package is shared with the API and the CLI, so it carries no
+ * dictionary); they are translated here, and anything unmapped is shown as core wrote it.
+ */
+function firstIssue(
+  error: { issues: readonly { message: string }[] },
+  fallback: string,
+  schema: Record<string, string> = {},
+): string {
+  const message = error.issues[0]?.message;
+  if (!message) return fallback;
+  return schema[message] ?? message;
 }
 
 function friendly(
@@ -200,7 +211,8 @@ export async function createDecision(_prev: ActionState, formData: FormData): Pr
     participants: commaList(formData, "participants").map((displayName) => ({ displayName })),
     links: lines(formData, "links"),
   });
-  if (!parsed.success) return { error: firstIssue(parsed.error, t.errors.invalidInput) };
+  if (!parsed.success)
+    return { error: firstIssue(parsed.error, t.errors.invalidInput, t.errors.schema) };
   const input = parsed.data;
   if (!input.projectSlug) return { error: t.errors.pickProject };
 
@@ -302,7 +314,8 @@ export async function appendEvent(_prev: ActionState, formData: FormData): Promi
     reviewBy: text(formData, "reviewBy"),
     links: lines(formData, "links"),
   });
-  if (!parsed.success) return { error: firstIssue(parsed.error, t.errors.invalidInput) };
+  if (!parsed.success)
+    return { error: firstIssue(parsed.error, t.errors.invalidInput, t.errors.schema) };
   const input = parsed.data;
 
   const db = await createClient();
@@ -403,7 +416,8 @@ export async function updateDecisionHeader(
     reviewBy: text(formData, "reviewBy"),
     tags: commaList(formData, "tags"),
   });
-  if (!parsed.success) return { error: firstIssue(parsed.error, t.errors.invalidInput) };
+  if (!parsed.success)
+    return { error: firstIssue(parsed.error, t.errors.invalidInput, t.errors.schema) };
   const input = parsed.data;
 
   const db = await createClient();

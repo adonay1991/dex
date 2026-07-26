@@ -139,6 +139,17 @@ export const record: typeof En = {
       workspaceNotFound: "no se encuentra el espacio de trabajo",
       pickProject: "elige un proyecto",
       projectNotFound: (slug: string) => `no se encuentra el proyecto "${slug}"`,
+      schema: {
+        "title must be at least 3 characters": "el título necesita al menos 3 caracteres",
+        "a workaround requires reviewBy (temporary debt must have a review date)":
+          "un apaño necesita fecha de revisión: la deuda temporal sin fecha es permanente",
+        "this kind of entry needs something written in it":
+          "esta clase de entrada necesita algo escrito: una nota en blanco no registra nada",
+        "a retraction must target a concrete event (retractsEventId)":
+          "una retractación tiene que nombrar la entrada que retira",
+        "extending a review requires the new reviewBy date":
+          "prorrogar una revisión necesita la fecha nueva",
+      } as Record<string, string>,
       invalidInput: "datos no válidos",
       memberAccess: "necesitas ser miembro de este espacio de trabajo",
       createdByMigration:
