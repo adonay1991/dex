@@ -15,8 +15,28 @@ bun run --filter '@dex/web' dev     # http://localhost:3100
 # login: adonay@dex.local / dex-local-dev-1
 ```
 
-Full gate: `bun run ci:local` (lint + typecheck + tests) and, for the database,
-`supabase db reset` followed by the SQL suites in `supabase/tests/`.
+Full gate: `bun run ci:local`. It runs `lint`, `typecheck`, `bun test`, `test:db` and
+`build`, in that order, stopping at the first failure. Those are the same checks as
+`.github/workflows/ci.yml` — and since the repo has no remote, that workflow has never
+run: this command is the only gate there is.
+
+Two steps deserve a note:
+
+- **`test:db`** (`scripts/db-test.sh`) needs the local stack up. `psql` is not on the
+  PATH, so it reaches the database through `docker exec` on the `supabase_db_dex`
+  container; with the stack down it stops with `start it with: bun run db:start` rather
+  than a connection error. It first refuses to run if a file in `supabase/migrations/` is
+  missing from the database — CI always starts from an empty one, a long-lived local
+  stack does not — and then runs every `supabase/tests/*_test.sql`. Each suite is wrapped
+  in begin/rollback, so the step leaves no rows behind and can be repeated.
+- **`build`** is not redundant with `typecheck`: a `use server` export that is not an
+  async function passes lint and typecheck and only breaks when Next.js builds. It builds
+  `@dex/web` with the environment in `apps/web/.env.local`, so `bun run dev:env` has to
+  have run at least once.
+
+What the gate does not do: it never rebuilds the database from the migrations
+(`supabase db reset` does, and it wipes the seed — re-run `bun run db:seed` after), and
+there is no browser or end-to-end layer.
 
 ## 2. CLI against your local stack
 
@@ -40,20 +60,58 @@ your personal PAT. Captures from agent tokens are forced to `draft` and land in
 | **GitHub repo** | The repo has no remote; commits are local only. | `gh repo create dex --private --source . --push` (personal account: `adonay1991`). |
 | **Supabase cloud project** | Production database + backups (Pro plan ≈ $25/mo — free tier has no backups and pauses). | Create the project, then `supabase link --project-ref <ref>` and `supabase db push`. Set the env vars in Vercel. |
 | **Vercel deploy** | Hosting + the weekly cron (`vercel.json` already declares it). | `vercel link` and set `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_JWT_SECRET`, `NEXT_PUBLIC_APP_URL`, `CRON_SECRET`. |
-| **OAuth Google / Microsoft** | Requires client id/secret from each provider console; the team lives in Teams so Microsoft (`azure`, tenant `common`) is the one that matters. | Enable the providers in the Supabase dashboard; the login page already routes through `/auth/callback`. Email+password works meanwhile. |
-| **Teams weekly digest** | Needs an incoming-webhook URL from your Teams channel. | Set `TEAMS_WEBHOOK_URL` (+ `CRON_SECRET`). Without it, `GET /api/cron/digest` still returns the markdown so you can paste it manually. |
-| **In-app AI extraction** | Needs an Anthropic API key (~0.01–0.15 $ per extraction; < 0.50 €/month at occasional use). | Set `ANTHROPIC_API_KEY`. Until then, use the `dex-extract` skill (`.claude/skills/dex-extract/`), which does the same extraction through your Claude subscription and records drafts via the CLI. |
+| **Provider sign-in (Google / Microsoft)** — **deferred, not implemented** | Not a switch: it is code nobody has written. Nothing under `apps/web/src` calls `signInWithOAuth`, so no provider flow can start. `/auth/callback` exists but only finishes a flow something else began, and turning the providers on in the Supabase dashboard changes nothing by itself. | Deferred — you have said you do not need it yet, and email+password is the only way in. To pick it up: add a provider button on `/login` calling `supabase.auth.signInWithOAuth({ provider, options: { redirectTo: <origin>/auth/callback } })`, then register client id/secret in each console (Microsoft = `azure`, tenant `common`) and enable the provider in Supabase. |
+| **Teams weekly digest** | Needs an incoming-webhook URL from your Teams channel, plus `CRON_SECRET` — without that one `GET /api/cron/digest` answers 401 to everybody, cron included. | Set **both** `TEAMS_WEBHOOK_URL` and `TEAMS_WEBHOOK_WORKSPACE=<slug>`. The global URL is only used for the workspace it names (`teamsWebhookFor`, `apps/web/src/lib/digest.ts`), so setting the URL alone pushes nothing while the endpoint still answers `200` with `"pushedToTeams": false` — a silent no-op. `TEAMS_WEBHOOK_URL_<SLUG>` (slug uppercased, dashes → underscores) is per-workspace and needs no pairing. With no webhook at all the endpoint still returns the markdown for you to paste. |
+| **In-app AI extraction** — **not wired** | The key is advertised but read by nothing: `grep -rn ANTHROPIC_API_KEY apps/web/src packages` returns no match. Setting `ANTHROPIC_API_KEY` today changes no behaviour — the extraction endpoint and its UI are unbuilt. | The path that works now is the `dex-extract` skill (`.claude/skills/dex-extract/`): same extraction contract, run through your Claude subscription, drafts recorded via the CLI. Wiring the in-app version is pending work, not a toggle. |
 | **JWT secret check** | The CLI API bridges PAT → Supabase JWT with the legacy HS256 secret. | On a fresh cloud project confirm `SUPABASE_JWT_SECRET` exists (Settings → API). If Supabase ever drops it, the fallback is documented in `docs/design/DESIGN.md` §7. |
 | **Teams message extension** | Publishing an app package requires tenant admin. | Out of scope for now: the same result is available by pasting into the app (F2 inbox) or running `dex-extract`. |
 
-## 4. Backups — do this before the log matters
+## 4. Backups — read this before running `supabase db reset`
 
-Decisions are long-term memory; the export path is deliberately independent of Supabase:
+> **`supabase db reset` deletes every decision you have recorded.** It drops the database
+> and replays the migrations; `bun run db:seed` afterwards restores only the dev user, the
+> "atlax" workspace and the 3 casara cases — never your own captures. Everything lives in
+> the local Docker Postgres (`supabase_db_dex`): no cloud project, no git remote, no other
+> copy. A reset without a dump is unrecoverable. Take the dump below first.
+
+`dex export` is the intended long-term path, but **it is not usable today**: it needs an
+API token and `api_token` has 0 rows, and `dex` is not on the PATH (`bun link --cwd
+packages/cli` has never run). Until you mint a token in Settings → Tokens and link the
+CLI, the backup that works is a dump straight out of the container.
+
+### Rescue copy — before any reset
 
 ```bash
-dex export --format markdown -o decisions.md   # one ADR-style doc per decision
-dex export --format jsonl -o decisions.jsonl   # full fidelity (events, evidence, relations)
+mkdir -p ~/dex-backups
+docker exec supabase_db_dex pg_dump -U postgres -d postgres -Fc > ~/dex-backups/dex-$(date +%F).dump
 ```
 
-Schedule a weekly `pg_dump` of the production database to your own storage once the cloud
-project exists. Both formats are readable without the app.
+Plus a copy readable with no Postgres at all:
+
+```bash
+docker exec supabase_db_dex psql -U postgres -d postgres -At -c "select jsonb_pretty(jsonb_agg(to_jsonb(d) - 'search_tsv' order by d.number)) from decision d" > ~/dex-backups/decisions-$(date +%F).json
+```
+
+### Reading a dump back
+
+Restore into a throwaway database and query it there — never over the running stack:
+
+```bash
+docker exec supabase_db_dex createdb -U postgres dex_rescue
+docker exec -i supabase_db_dex pg_restore -U postgres -d dex_rescue < ~/dex-backups/dex-2026-07-26.dump
+docker exec supabase_db_dex psql -U postgres -d dex_rescue -c 'select number, title, status from decision order by number'
+docker exec supabase_db_dex dropdb -U postgres dex_rescue
+```
+
+`pg_restore` exits 1 and prints ~150 errors about `supabase_admin`, `pgbouncer` and the
+`auth`/`storage` schemas — objects owned by roles a plain restore cannot assume. None of
+them touch `public`. Verified on 2026-07-26 with a full round trip: the scratch database
+came back with the same 6 decisions and 16 events, and an identical md5 over the decision
+rows.
+
+Do not shortcut this with `pg_dump --data-only`: `decision` and `decision_event` carry
+non-deferrable self-references (`merged_into_id`, `retracts_event_id`), and the
+`--disable-triggers` workaround needs a superuser, which the local `postgres` role is not.
+
+Once a cloud project exists this becomes its provider's job. Until then the dump above is
+the only copy in existence.

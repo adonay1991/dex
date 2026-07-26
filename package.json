@@ -31,13 +31,15 @@
     "format": "biome check --write .",
     "typecheck": "bun run --filter '@dex/*' typecheck",
     "test": "bun test",
+    "test:db": "bash scripts/db-test.sh",
+    "build": "bun run --filter '@dex/web' build",
     "db:start": "supabase start",
     "dev:env": "bash scripts/dev-env.sh",
     "backfill:casara": "bun scripts/backfill-casara.ts",
     "db:seed": "bash scripts/dev-seed.sh",
     "db:reset": "supabase db reset",
     "db:stop": "supabase stop",
-    "ci:local": "bun run lint && bun run typecheck && bun test"
+    "ci:local": "bun run lint && bun run typecheck && bun test && bun run test:db && bun run build"
   },
   "devDependencies": {
     "@biomejs/biome": "catalog:",
