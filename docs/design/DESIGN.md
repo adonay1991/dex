@@ -335,6 +335,18 @@ dark mode por tokens semánticos con variantes `dark:` explícitas en badges (go
       eventos, export, exit codes 0/1/3/4/5). Hallazgo corregido en el smoke: el trigger
       append-only bloqueaba también el DELETE en cascada, dejando las decisiones
       imborrables incluso para admin/service-role (migración `20260726090000`).
+- [x] **Revisión adversarial final** (2026-07-26, commit `9564b82`): 5 lentes
+      (seguridad, contrato, corrección, integridad de la vista, operación) con cada
+      hallazgo verificado por un refutador independiente — 44 confirmados de 51, todos
+      aplicados. El grave: **un token de agente podía promocionar su propia captura**
+      (el gate de draft solo existía en la creación; añadiendo un evento transicional se
+      saltaba el triage) — cerrado en el handler *y* con policy RLS restrictiva, para que
+      olvidar el check no vuelva a escalar privilegios. Otros de calado: el export
+      truncaba silenciosamente los hijos pasado el max-rows de PostgREST (una copia de
+      seguridad incompleta que parece completa); `supersede_decision` resucitaba
+      decisiones terminales y admitía ciclos; el shape de `relations` no coincidía con lo
+      que lee el CLI; carrera de idempotencia; "Revalidate" no limpiaba nunca el
+      vencimiento; `vercel.json` en la raíz nunca habría registrado el cron.
 - [ ] Acciones del operador antes del despliegue real: ver `docs/OPERATOR.md` §3
       (repo remoto, proyecto Supabase cloud + Pro, Vercel, OAuth Microsoft/Google,
       webhook de Teams, `ANTHROPIC_API_KEY` si se quiere extracción in-app).
