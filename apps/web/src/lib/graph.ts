@@ -88,9 +88,6 @@ export type CanvasEdgeData = {
    * handle would pass behind an unrelated record and appear to start there.
    */
   points: Point[];
-  /** Where the annotation is written: beside its line, clear of every card. */
-  labelX: number;
-  labelY: number;
 };
 
 export interface CanvasEdge {
@@ -346,12 +343,6 @@ function layout(
   });
 
   const byId = new Map(ordered.map((decision) => [decision.id, decision] as const));
-  const cards: Rect[] = nodes.map((node) => ({
-    x: node.position.x,
-    y: node.position.y,
-    width: NODE_WIDTH,
-    height: NODE_HEIGHT,
-  }));
 
   const edges: CanvasEdge[] = orderedRelations.map((relation) => {
     const symmetric = isSymmetric(relation.relation_type);
@@ -373,11 +364,6 @@ function layout(
     const sourceSide = sideToward(from, points[0] ?? to);
     const targetSide = sideToward(to, points.at(-1) ?? from);
 
-    const label = placeLabel(
-      [borderPoint(from, sourceSide), ...points, borderPoint(to, targetSide)],
-      cards,
-    );
-
     return {
       id: relation.id,
       source: relation.from_decision_id,
@@ -393,8 +379,6 @@ function layout(
         fromNumber: byId.get(relation.from_decision_id)?.number ?? 0,
         toNumber: byId.get(relation.to_decision_id)?.number ?? 0,
         points,
-        labelX: label.x,
-        labelY: label.y,
       },
     };
   });
@@ -408,82 +392,4 @@ function sideToward(origin: Placed | undefined, aim: Placed | undefined): Side {
   const dy = (aim?.y ?? 0) - (origin?.y ?? 0);
   if (Math.abs(dy) >= Math.abs(dx)) return dy >= 0 ? "bottom" : "top";
   return dx >= 0 ? "right" : "left";
-}
-
-/** Where a line meets the card border — the same point the handle sits on. */
-function borderPoint(centre: Placed | undefined, side: Side): Point {
-  const x = centre?.x ?? 0;
-  const y = centre?.y ?? 0;
-  if (side === "top") return { x, y: y - NODE_HEIGHT / 2 };
-  if (side === "bottom") return { x, y: y + NODE_HEIGHT / 2 };
-  if (side === "left") return { x: x - NODE_WIDTH / 2, y };
-  return { x: x + NODE_WIDTH / 2, y };
-}
-
-interface Rect {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
-
-/** Roomy enough for "conflicts with", the longest word pair in the vocabulary. */
-const LABEL_WIDTH = 96;
-const LABEL_HEIGHT = 20;
-const LABEL_GAP = 9;
-
-function overlaps(a: Rect, b: Rect): boolean {
-  return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
-}
-
-function labelBox(centre: Point): Rect {
-  return {
-    x: centre.x - LABEL_WIDTH / 2,
-    y: centre.y - LABEL_HEIGHT / 2,
-    width: LABEL_WIDTH,
-    height: LABEL_HEIGHT,
-  };
-}
-
-/**
- * The annotation is written in the margin of the longest run of its line — the empty
- * channel the route was given — and on the side of it that is clear of every card. A
- * label written across the line hides what it describes; one written over a card belongs
- * to the wrong record. If both margins are taken, it goes on the line, which is at least
- * unambiguous.
- */
-function placeLabel(route: Point[], cards: readonly Rect[]): Point {
-  let best = { length: -1, mid: route[0] ?? { x: 0, y: 0 }, vertical: true };
-  for (let index = 1; index < route.length; index += 1) {
-    const a = route[index - 1];
-    const b = route[index];
-    if (!a || !b) continue;
-    const dx = b.x - a.x;
-    const dy = b.y - a.y;
-    const length = Math.hypot(dx, dy);
-    if (length > best.length) {
-      best = {
-        length,
-        mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
-        vertical: Math.abs(dy) >= Math.abs(dx),
-      };
-    }
-  }
-
-  const offset = best.vertical ? LABEL_GAP + LABEL_WIDTH / 2 : LABEL_GAP + LABEL_HEIGHT / 2;
-  const candidates: Point[] = best.vertical
-    ? [
-        { x: best.mid.x + offset, y: best.mid.y },
-        { x: best.mid.x - offset, y: best.mid.y },
-      ]
-    : [
-        { x: best.mid.x, y: best.mid.y - offset },
-        { x: best.mid.x, y: best.mid.y + offset },
-      ];
-
-  for (const candidate of candidates) {
-    const box = labelBox(candidate);
-    if (!cards.some((card) => overlaps(box, card))) return candidate;
-  }
-  return best.mid;
 }

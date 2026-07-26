@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { extendReview, reaffirmDecision } from "@/actions/health";
 import { CopyLink } from "@/components/copy-link";
+import { QuickAddTrigger } from "@/components/quick-add-trigger";
 import { buttonClass, Docket, primaryButtonClass, Rule, SectionLabel } from "@/components/ui";
 import { appUrl } from "@/lib/app-url";
 import { buildHealthReport, type HealthRow, healthToMarkdown } from "@/lib/health";
@@ -154,7 +155,12 @@ export default async function HealthPage({ params }: { params: Promise<{ ws: str
             What is at risk, what expired, and where the receipts are.
           </p>
         </div>
-        <CopyLink url={markdown} label="Copy as summary" className={primaryButtonClass} />
+        <div className="flex flex-wrap items-center gap-2">
+          <CopyLink url={markdown} label="Copy as summary" className={primaryButtonClass} />
+          {/* Health's own door to capture, so the floating button — which sat on top of a
+              consequence on a phone — is not needed on this page at any width. */}
+          <QuickAddTrigger className={buttonClass} />
+        </div>
       </header>
 
       <Rule className="mt-6" />

@@ -26,6 +26,7 @@ export function CommandPalette({ ws, commands }: { ws: string; commands: Command
   const [results, setResults] = useState<Result[]>([]);
   const [active, setActive] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const dialogRef = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -33,11 +34,19 @@ export function CommandPalette({ ws, commands }: { ws: string; commands: Command
         e.preventDefault();
         setOpen((v) => !v);
       }
-      if (e.key === "Escape") setOpen(false);
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
+
+  // showModal()/close() give the native focus trap and the ::backdrop — React only
+  // mirrors `open` onto them, it never toggles visibility by itself.
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (open && !dialog.open) dialog.showModal();
+    if (!open && dialog.open) dialog.close();
+  }, [open]);
 
   useEffect(() => {
     if (open) inputRef.current?.focus();
@@ -91,85 +100,89 @@ export function CommandPalette({ ws, commands }: { ws: string; commands: Command
       })),
     ];
 
-  if (!open) return null;
+  // The single place `open` is set back to false from inside the dialog: routes both a
+  // programmatic pick and the native Escape (cancel -> close) through the same close().
+  function go(href: string) {
+    dialogRef.current?.close();
+    router.push(href);
+  }
 
   return (
-    // Escape closes it (window listener above); the backdrop button is the mouse escape.
-    // The scrim stays plain black in both modes: a semantic ink inverts in the dark and
-    // would wash the page out instead of sinking it.
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 pt-[12vh]">
-      <button
-        type="button"
-        aria-label="Close search"
-        className="absolute inset-0 cursor-default"
-        onClick={() => setOpen(false)}
+    // Stays mounted — a <dialog> with no `open` attribute is UA-hidden — so showModal()/
+    // close() always have a live node to drive. The native ::backdrop replaces the old
+    // manual scrim, and it stays plain black in both modes: a semantic ink inverts in the
+    // dark and would wash the page out instead of sinking it. Clicking outside the
+    // dialog's own box is the mouse escape (MDN's light-dismiss pattern for <dialog>).
+    // biome-ignore lint/a11y/useKeyWithClickEvents: outside-click light-dismiss only; Escape is handled natively via the dialog's cancel/close.
+    <dialog
+      ref={dialogRef}
+      aria-label="Search the archive"
+      onClose={() => setOpen(false)}
+      onClick={(e) => {
+        const rect = e.currentTarget.getBoundingClientRect();
+        const outside =
+          e.clientX < rect.left ||
+          e.clientX > rect.right ||
+          e.clientY < rect.top ||
+          e.clientY > rect.bottom;
+        if (outside) dialogRef.current?.close();
+      }}
+      className="fixed top-[12vh] bottom-auto left-1/2 m-0 w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 overflow-hidden rounded-[3px] border border-paper-line bg-paper p-0 text-ink shadow-2xl backdrop:bg-black/40"
+    >
+      <input
+        ref={inputRef}
+        value={q}
+        onChange={(e) => setQ(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowDown") {
+            e.preventDefault();
+            setActive((i) => Math.min(i + 1, items.length - 1));
+          }
+          if (e.key === "ArrowUp") {
+            e.preventDefault();
+            setActive((i) => Math.max(i - 1, 0));
+          }
+          if (e.key === "Enter") {
+            e.preventDefault();
+            const item = items[active];
+            if (item) go(item.href);
+          }
+        }}
+        placeholder="Search decisions, events, evidence — “>” for commands"
+        className="w-full border-b border-paper-line bg-transparent px-4 py-3 text-sm outline-none placeholder:text-ink-soft"
       />
-      <dialog
-        open
-        aria-label="Search the archive"
-        className="relative w-full max-w-lg overflow-hidden rounded-[3px] border border-paper-line bg-paper p-0 text-ink shadow-2xl"
-      >
-        <input
-          ref={inputRef}
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "ArrowDown") {
-              e.preventDefault();
-              setActive((i) => Math.min(i + 1, items.length - 1));
-            }
-            if (e.key === "ArrowUp") {
-              e.preventDefault();
-              setActive((i) => Math.max(i - 1, 0));
-            }
-            if (e.key === "Enter") {
-              e.preventDefault();
-              const item = items[active];
-              if (item) {
-                setOpen(false);
-                router.push(item.href);
-              }
-            }
-          }}
-          placeholder="Search decisions, events, evidence — “>” for commands"
-          className="w-full border-b border-paper-line bg-transparent px-4 py-3 text-sm outline-none placeholder:text-ink-soft"
-        />
-        <ul className="max-h-80 overflow-y-auto">
-          {items.length === 0 ? (
-            <li className="px-4 py-6 text-center">
-              <span className="margin-note text-ink-soft">
-                {q.trim().length < 2 ? "Type to search" : "No matches"}
-              </span>
+      <ul className="max-h-80 overflow-y-auto">
+        {items.length === 0 ? (
+          <li className="px-4 py-6 text-center">
+            <span className="margin-note text-ink-soft">
+              {q.trim().length < 2 ? "Type to search" : "No matches"}
+            </span>
+          </li>
+        ) : (
+          items.map((item, i) => (
+            <li key={item.key}>
+              <button
+                type="button"
+                onMouseEnter={() => setActive(i)}
+                onClick={() => go(item.href)}
+                className={`flex w-full items-baseline gap-3 px-4 py-2 text-left text-sm ${
+                  i === active ? "bg-paper-edge" : ""
+                }`}
+              >
+                {item.docket ? (
+                  <span className="shrink-0 font-mono text-docket text-ink-soft">
+                    {item.docket}
+                  </span>
+                ) : null}
+                <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                {item.hint ? (
+                  <span className="margin-note text-ink-soft shrink-0">{item.hint}</span>
+                ) : null}
+              </button>
             </li>
-          ) : (
-            items.map((item, i) => (
-              <li key={item.key}>
-                <button
-                  type="button"
-                  onMouseEnter={() => setActive(i)}
-                  onClick={() => {
-                    setOpen(false);
-                    router.push(item.href);
-                  }}
-                  className={`flex w-full items-baseline gap-3 px-4 py-2 text-left text-sm ${
-                    i === active ? "bg-paper-edge" : ""
-                  }`}
-                >
-                  {item.docket ? (
-                    <span className="shrink-0 font-mono text-docket text-ink-soft">
-                      {item.docket}
-                    </span>
-                  ) : null}
-                  <span className="min-w-0 flex-1 truncate">{item.label}</span>
-                  {item.hint ? (
-                    <span className="margin-note text-ink-soft shrink-0">{item.hint}</span>
-                  ) : null}
-                </button>
-              </li>
-            ))
-          )}
-        </ul>
-      </dialog>
-    </div>
+          ))
+        )}
+      </ul>
+    </dialog>
   );
 }

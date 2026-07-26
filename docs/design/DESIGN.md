@@ -362,6 +362,46 @@ dark mode por tokens semánticos con variantes `dark:` explícitas en badges (go
       en secciones vacías (Health sin consecuencias ni conflictos, digest sin
       consecuencias — en silencio desde el día uno); los badges de estado salían sin color
       en toda la app; el script de tema disparaba un error de React.
+- [x] **Guardas de los embeds + revisión adversarial de la iteración visual** (2026-07-26):
+      los embeds de PostgREST que usa la app viven ahora en un solo sitio (`lib/embeds.ts`,
+      importado por Health y el digest) con dos suites que los ejercitan de verdad —
+      `embeds.test.ts` contra el PostgREST real y `supabase/tests/embeds_test.sql`, que fija
+      las FK compuestas y los dos nombres de constraint que la consulta de conflictos lleva
+      escritos. Comprobado por mutación: al reescribir el embed en la forma antigua, el test
+      falla. Después, 5 lentes adversariales (datos, contrato-UI, canvas, visual, regresión)
+      con un refutador independiente por hallazgo: 21 hallazgos, 15 confirmados, 6 refutados
+      con reproducción. Lo aplicado, por orden de daño:
+      **(1)** la marginalia — la firma del rediseño — estaba a 2,36:1 sobre papel (49 de 92
+      elementos de texto del timeline por debajo de AA) y el sello a 3,96:1 por atenuar la
+      tinta dos veces; tintas corregidas y sello a alfa plena: 0 elementos por debajo de AA
+      medidos en timeline y ficha, en claro y oscuro.
+      **(2)** el banner "esta decisión fue reemplazada" solo seguía la cadena si el estado
+      era exactamente `superseded`, pero `supersede_decision` registra linaje contra
+      cualquier terminal sin re-transicionarlo (§4.6): un registro `reverted` con sucesora
+      viva decía "nothing replaces it" dos dedos por encima del rail que la nombraba. Y
+      atribuía al final de la cadena el verbo del primer salto ("superseded by" la decisión
+      con la que se fusionó dos saltos después). Cubierto por `current-decision.test.ts`,
+      también verificado por mutación.
+      **(3)** la regla de revisión vencida vivía duplicada y divergente: Health perdonaba la
+      revalidación posterior a la fecha y el timeline no, así que el botón "Revalidate" no
+      podía apagar nunca la marca que él mismo ofrecía apagar. Ahora es una sola regla en
+      `@dex/core` (`isReviewOverdue` + `latestRevalidation`, 10 tests) que consumen las tres
+      vistas y el digest; comprobado en vivo con una decisión desechable: las tres coinciden
+      antes y después de revalidar.
+      **(4)** Health y el digest citaban consecuencias RETRACTADAS — literalmente el texto
+      que la ficha tacha como errata, en el markdown que se pega en Teams. Verificado en vivo
+      insertando y retractando: 3 → 2 y el cuerpo desaparece.
+      **(5)** el canvas era solo-ratón (Enter sobre una ficha enfocada seleccionaba pero no
+      abría el panel), las aristas se anunciaban como "Edge from <uuid> to <uuid>", y la capa
+      de etiquetas competía a z-index 4 contra el 1000 que React Flow da a la ficha
+      seleccionada, cortando las palabras a media letra.
+      **(6)** el flujo de invitación se quedó fuera del rediseño: CTA a 1,02:1 sobre el papel
+      nuevo, es decir un botón que dejaba de existir como forma.
+      **(7)** el panel de captura rápida se quedaba pegado al acuse de recibo de la captura
+      anterior hasta recargar (vive en el layout y sobrevive a la navegación).
+      Refutados con prueba, y por tanto NO tocados: el merge como quinta arista del canvas
+      (§3 congela el vocabulario a cuatro y §4.4 define el merge como redirección), quitar el
+      foco de las aristas (es la paridad de teclado del clic), y el glifo de estado en ⌘K.
 - [ ] Acciones del operador antes del despliegue real: ver `docs/OPERATOR.md` §3
       (repo remoto, proyecto Supabase cloud + Pro, Vercel, OAuth Microsoft/Google,
       webhook de Teams, `ANTHROPIC_API_KEY` si se quiere extracción in-app).

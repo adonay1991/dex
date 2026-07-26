@@ -26,8 +26,6 @@ export function QuickAdd({
   defaultProject?: string;
 }) {
   const [open, setOpen] = useState(false);
-  const [state, action, pending] = useActionState(createDecision, initial);
-  const titleRef = useRef<HTMLInputElement>(null);
   const pathname = usePathname();
 
   // The floating button is for pages with no capture of their own. Where one already
@@ -40,7 +38,10 @@ export function QuickAdd({
   const onDecisionPage = /\/d\/[^/]+$/.test(here);
   const onTimeline = projects.some((p) => here === `/${wsSlug}/${p.slug}`);
   const onCanvas = here === `/${wsSlug}/canvas`;
-  const hideFloatingButton = onDecisionPage || onTimeline || onCanvas;
+  // Health carries its own trigger in the header: on a phone the column reaches the right
+  // edge and the fixed button sat squarely on the text of a consequence.
+  const onHealth = here === `/${wsSlug}/health`;
+  const hideFloatingButton = onDecisionPage || onTimeline || onCanvas || onHealth;
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -61,12 +62,6 @@ export function QuickAdd({
     };
   }, []);
 
-  // The panel exists to be typed into; focusing on open beats an autoFocus attribute
-  // that would also steal focus on page load.
-  useEffect(() => {
-    if (open) titleRef.current?.focus();
-  }, [open]);
-
   if (!open) {
     if (hideFloatingButton) return null;
     return (
@@ -80,15 +75,51 @@ export function QuickAdd({
     );
   }
 
+  // A fresh QuickAddPanel instance per open: useActionState's result otherwise outlives
+  // the close, because QuickAdd itself lives in the workspace layout and never unmounts
+  // across navigation. Mounting the form (and its action state) only while `open` is
+  // true means closing always throws the previous result away, so ⌘J → title → Enter is
+  // repeatable without a reload.
+  return (
+    <QuickAddPanel
+      wsSlug={wsSlug}
+      projects={projects}
+      defaultProject={defaultProject}
+      onClose={() => setOpen(false)}
+    />
+  );
+}
+
+function QuickAddPanel({
+  wsSlug,
+  projects,
+  defaultProject,
+  onClose,
+}: {
+  wsSlug: string;
+  projects: { slug: string; name: string }[];
+  defaultProject?: string;
+  onClose: () => void;
+}) {
+  const [state, action, pending] = useActionState(createDecision, initial);
+  const titleRef = useRef<HTMLInputElement>(null);
+
+  // The panel exists to be typed into; focusing on mount beats an autoFocus attribute
+  // that would also steal focus on page load. Runs once — this component only exists
+  // while the panel is open.
+  useEffect(() => {
+    titleRef.current?.focus();
+  }, []);
+
   const done = state.ok && state.ref;
 
   return (
-    <div className="fixed right-5 bottom-5 z-40 w-[26rem] max-w-[calc(100vw-2.5rem)] rounded-[3px] border border-paper-line bg-paper shadow-2xl">
-      <div className="flex items-center justify-between gap-3 border-b border-paper-line px-4 py-2.5">
+    <div className="fixed right-5 bottom-5 z-40 flex max-h-[calc(100vh-2.5rem)] w-[26rem] max-w-[calc(100vw-2.5rem)] flex-col overflow-hidden rounded-[3px] border border-paper-line bg-paper shadow-2xl">
+      <div className="flex shrink-0 items-center justify-between gap-3 border-b border-paper-line px-4 py-2.5">
         <h2 className="font-display text-lg leading-none">Record a decision</h2>
         <button
           type="button"
-          onClick={() => setOpen(false)}
+          onClick={onClose}
           className="text-sm text-ink-soft transition-colors hover:text-ink"
           aria-label="Close"
         >
@@ -96,108 +127,110 @@ export function QuickAdd({
         </button>
       </div>
 
-      {done ? (
-        <div className="space-y-3 p-4">
-          <p className="font-display text-base">
-            <span className="font-mono text-sm">{state.ref}</span> is on the record.
-          </p>
-          {state.warning ? <p className="text-xs text-ink-challenged">{state.warning}</p> : null}
-          <div className="flex flex-wrap items-center gap-2">
-            {state.url ? <CopyLink url={state.url} className={buttonClass} /> : null}
-            {state.path ? (
-              <Link href={state.path} prefetch={false} className={buttonClass}>
-                Open
-              </Link>
-            ) : null}
-            <button
-              type="button"
-              onClick={() => setOpen(false)}
-              className="px-1.5 py-1.5 text-xs text-ink-soft transition-colors hover:text-ink"
-            >
-              Close
-            </button>
-          </div>
-        </div>
-      ) : (
-        <form action={action} className="space-y-3 p-4">
-          <input type="hidden" name="ws" value={wsSlug} />
-
-          <label className="block">
-            <span className={fieldLabelClass}>Title — the only required field</span>
-            <input
-              ref={titleRef}
-              name="title"
-              required
-              minLength={3}
-              maxLength={200}
-              className={fieldClass}
-              placeholder="Restore same-campaign idempotency on lead ingest"
-            />
-          </label>
-
-          <div className="grid grid-cols-2 gap-3">
-            <label className="block">
-              <span className={fieldLabelClass}>Project</span>
-              <select
-                name="projectSlug"
-                required
-                defaultValue={defaultProject ?? projects[0]?.slug ?? ""}
-                className={fieldClass}
+      <div className="min-h-0 overflow-y-auto">
+        {done ? (
+          <div className="space-y-3 p-4">
+            <p className="font-display text-base">
+              <span className="font-mono text-sm">{state.ref}</span> is on the record.
+            </p>
+            {state.warning ? <p className="text-xs text-ink-challenged">{state.warning}</p> : null}
+            <div className="flex flex-wrap items-center gap-2">
+              {state.url ? <CopyLink url={state.url} className={buttonClass} /> : null}
+              {state.path ? (
+                <Link href={state.path} prefetch={false} className={buttonClass}>
+                  Open
+                </Link>
+              ) : null}
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-1.5 py-1.5 text-xs text-ink-soft transition-colors hover:text-ink"
               >
-                {projects.length === 0 ? <option value="">No projects yet</option> : null}
-                {projects.map((project) => (
-                  <option key={project.slug} value={project.slug}>
-                    {project.name}
-                  </option>
-                ))}
-              </select>
-            </label>
+                Close
+              </button>
+            </div>
+          </div>
+        ) : (
+          <form action={action} className="space-y-3 p-4">
+            <input type="hidden" name="ws" value={wsSlug} />
+
             <label className="block">
-              <span className={fieldLabelClass}>Type</span>
-              <select name="decisionType" defaultValue="other" className={fieldClass}>
-                {DECISION_TYPES.map((type) => (
-                  <option key={type} value={type}>
-                    {type}
-                  </option>
-                ))}
-              </select>
+              <span className={fieldLabelClass}>Title — the only required field</span>
+              <input
+                ref={titleRef}
+                name="title"
+                required
+                minLength={3}
+                maxLength={200}
+                className={fieldClass}
+                placeholder="Restore same-campaign idempotency on lead ingest"
+              />
             </label>
-          </div>
 
-          <label className="block">
-            <span className={fieldLabelClass}>What was decided</span>
-            <textarea name="statement" rows={3} maxLength={2000} className={fieldClass} />
-          </label>
+            <div className="grid grid-cols-2 gap-3">
+              <label className="block">
+                <span className={fieldLabelClass}>Project</span>
+                <select
+                  name="projectSlug"
+                  required
+                  defaultValue={defaultProject ?? projects[0]?.slug ?? ""}
+                  className={fieldClass}
+                >
+                  {projects.length === 0 ? <option value="">No projects yet</option> : null}
+                  {projects.map((project) => (
+                    <option key={project.slug} value={project.slug}>
+                      {project.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="block">
+                <span className={fieldLabelClass}>Type</span>
+                <select name="decisionType" defaultValue="other" className={fieldClass}>
+                  {DECISION_TYPES.map((type) => (
+                    <option key={type} value={type}>
+                      {type}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
 
-          <label className="block">
-            <span className={fieldLabelClass}>Review by — required for a workaround</span>
-            <input type="date" name="reviewBy" className={fieldClass} />
-          </label>
+            <label className="block">
+              <span className={fieldLabelClass}>What was decided</span>
+              <textarea name="statement" rows={3} maxLength={2000} className={fieldClass} />
+            </label>
 
-          {state.error ? <p className="text-sm text-ink-challenged">{state.error}</p> : null}
+            <label className="block">
+              <span className={fieldLabelClass}>Review by — required for a workaround</span>
+              <input type="date" name="reviewBy" className={fieldClass} />
+            </label>
 
-          <div className="flex items-center gap-2 pt-1">
-            <button
-              type="submit"
-              name="initialStatus"
-              value="decided"
-              disabled={pending}
-              className={primaryButtonClass}
-            >
-              {pending ? "Filing…" : "File as decided"}
-            </button>
-            <button
-              type="submit"
-              name="initialStatus"
-              value="draft"
-              disabled={pending}
-              className={buttonClass}
-            >
-              Save as draft
-            </button>
-          </div>
-        </form>
-      )}
+            {state.error ? <p className="text-sm text-ink-challenged">{state.error}</p> : null}
+
+            <div className="flex items-center gap-2 pt-1">
+              <button
+                type="submit"
+                name="initialStatus"
+                value="decided"
+                disabled={pending}
+                className={primaryButtonClass}
+              >
+                {pending ? "Filing…" : "File as decided"}
+              </button>
+              <button
+                type="submit"
+                name="initialStatus"
+                value="draft"
+                disabled={pending}
+                className={buttonClass}
+              >
+                Save as draft
+              </button>
+            </div>
+          </form>
+        )}
+      </div>
     </div>
   );
 }

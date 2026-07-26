@@ -45,12 +45,15 @@ export function CanvasToolbar({
   query,
   projects,
   focusRef,
+  focusMissing,
 }: {
   base: string;
   query: CanvasQuery;
   projects: { slug: string; name: string }[];
   /** The ref actually in force, once resolved against the archive. */
   focusRef: string | null;
+  /** A `?focus=` ref that named nothing in scope — asked for, but not on the table. */
+  focusMissing?: string | null;
 }) {
   return (
     <section
@@ -121,6 +124,23 @@ export function CanvasToolbar({
             className="ml-1 text-[11px] text-ink-faint underline decoration-paper-line underline-offset-2 hover:text-stamp"
           >
             Clear focus
+          </Link>
+        </Row>
+      ) : null}
+
+      {/* Silently drawing a different graph when `?focus=` names nothing in scope reads as
+          the canvas ignoring the request — say so instead, and offer the way out. */}
+      {focusMissing ? (
+        <Row label="Focus">
+          <span role="status" className="text-[11px] text-ink-challenged">
+            {focusMissing} isn't on the table — it doesn't exist, or falls outside what's loaded.
+          </span>
+          <Link
+            href={canvasHref(base, { ...query, focus: null })}
+            prefetch={false}
+            className="ml-1 text-[11px] text-ink-faint underline decoration-paper-line underline-offset-2 hover:text-stamp"
+          >
+            Clear
           </Link>
         </Row>
       ) : null}

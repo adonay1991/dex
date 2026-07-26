@@ -218,15 +218,23 @@ describe("buildCanvas", () => {
     );
   });
 
-  test("no annotation is written over a card", () => {
+  // Where the label is actually drawn (RelationEdge's `midpointOf`) depends on the route
+  // React Flow renders at runtime — handle positions measured in the browser, not
+  // anything `buildCanvas` computes. A unit test asserting on a label position here would
+  // assert on a value nothing draws with; that honestly belongs to browser-level coverage
+  // instead. What this layer does own is the routing waypoints (`data.points`), which
+  // RelationEdge does consume, so that is what stays under test: a waypoint landing inside
+  // a card is exactly the "line starts at the wrong record" failure the routing exists to
+  // prevent.
+  test("routed waypoints clear every card", () => {
     const graph = buildCanvas({ decisions: DECISIONS, relations: RELATIONS });
     for (const edge of graph.edges) {
-      for (const node of graph.nodes) {
-        const insideX =
-          edge.data.labelX > node.position.x && edge.data.labelX < node.position.x + 244;
-        const insideY =
-          edge.data.labelY > node.position.y && edge.data.labelY < node.position.y + 104;
-        expect(insideX && insideY).toBe(false);
+      for (const point of edge.data.points) {
+        for (const node of graph.nodes) {
+          const insideX = point.x > node.position.x && point.x < node.position.x + 244;
+          const insideY = point.y > node.position.y && point.y < node.position.y + 104;
+          expect(insideX && insideY).toBe(false);
+        }
       }
     }
   });

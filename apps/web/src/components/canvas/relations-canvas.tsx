@@ -1,10 +1,12 @@
 "use client";
 
+import { formatDecisionRef } from "@dex/core";
 import {
   Controls,
   MarkerType,
   MiniMap,
   type NodeMouseHandler,
+  type OnSelectionChangeFunc,
   Panel,
   ReactFlow,
   useEdgesState,
@@ -76,6 +78,9 @@ export function RelationsCanvas({
         return {
           ...edge,
           animated: false,
+          // Overrides React Flow's default ("Edge from <uuid> to <uuid>") with the sentence
+          // the annotation already reads: "DEC-3 supersedes DEC-1".
+          ariaLabel: `${formatDecisionRef(edge.data.fromNumber)} ${edge.data.label} ${formatDecisionRef(edge.data.toNumber)}`,
           markerEnd: hand.arrow
             ? { type: MarkerType.ArrowClosed, width: 16, height: 16, color: hand.stroke }
             : undefined,
@@ -84,13 +89,39 @@ export function RelationsCanvas({
     [edges],
   );
 
-  const [flowNodes, , onNodesChange] = useNodesState(initialNodes);
+  const [flowNodes, setNodes, onNodesChange] = useNodesState(initialNodes);
   const [flowEdges, , onEdgesChange] = useEdgesState(initialEdges);
 
-  const select: NodeMouseHandler = (_event, node) => setSelectedId(node.id);
-  const open: NodeMouseHandler = (_event, node) => {
-    const record = records[node.id];
+  const openRecord = (id: string) => {
+    const record = records[id];
     if (record) router.push(record.href);
+  };
+
+  const open: NodeMouseHandler = (_event, node) => openRecord(node.id);
+
+  // The single source of truth for "which card is picked up". React Flow's own selection
+  // covers a mouse click and a keyboard Enter/Space on a focused card alike — deriving
+  // `selectedId` from it (instead of only from `onNodeClick`) is what makes the summary
+  // panel appear for both. Do not reintroduce a second, click-only path here.
+  const onSelectionChange: OnSelectionChangeFunc = ({ nodes: selectedNodes }) => {
+    setSelectedId(selectedNodes[0]?.id ?? null);
+  };
+
+  // A second Enter/Space on the card that is already selected opens its record — the
+  // keyboard equivalent of a double-click, and the way to reach "Open record →" without
+  // requiring a Tab detour through every other card and control on the table first.
+  const openSelectedOnKeyboard = (event: React.KeyboardEvent) => {
+    if (event.key !== "Enter" && event.key !== " ") return;
+    const nodeId = (event.target as Element).closest(".react-flow__node")?.getAttribute("data-id");
+    if (nodeId && nodeId === selectedId) openRecord(nodeId);
+  };
+
+  // Dismissing the summary clears the underlying selection too (not just local state), so
+  // the card's outline and the panel always agree — Escape already does this natively.
+  const closeSummary = () => {
+    setNodes((current) =>
+      current.map((node) => (node.selected ? { ...node, selected: false } : node)),
+    );
   };
 
   const selected = selectedId ? records[selectedId] : undefined;
@@ -109,9 +140,12 @@ export function RelationsCanvas({
         onEdgesChange={onEdgesChange}
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
-        onNodeClick={select}
         onNodeDoubleClick={open}
-        onPaneClick={() => setSelectedId(null)}
+        // Forwarded onto React Flow's own root (role="application"), so it still catches
+        // every keydown bubbling up from a focused card without putting a handler on a
+        // plain, non-interactive div (a11y/noStaticElementInteractions).
+        onKeyDown={openSelectedOnKeyboard}
+        onSelectionChange={onSelectionChange}
         fitView
         // A floor on the opening zoom: a long chain shrunk to fit the frame is a picture of
         // a graph, not a readable one. Below this the reader pans instead of squinting.
@@ -153,7 +187,7 @@ export function RelationsCanvas({
         ) : null}
         {selected ? (
           <Panel position="top-right">
-            <RecordPanel record={selected} onDismiss={() => setSelectedId(null)} />
+            <RecordPanel record={selected} onDismiss={closeSummary} />
           </Panel>
         ) : null}
       </ReactFlow>

@@ -99,7 +99,10 @@ export default async function CanvasPage({
         .from("decision")
         .select("id, number, title, status, decision_type, project_id, updated_at")
         .eq("workspace_id", workspace.id)
-        .order("number", { ascending: true })
+        // Newest first so the cap keeps the recent end of the archive, not the oldest —
+        // re-sorted ascending below once the 300 are picked, since everything downstream
+        // (the layout, the toolbar, a direct id lookup) expects reading order.
+        .order("number", { ascending: false })
         .limit(DECISION_LIMIT),
       db
         .from("decision_relation")
@@ -110,7 +113,9 @@ export default async function CanvasPage({
   );
 
   const projects = (projectData ?? []) as { id: string; slug: string; name: string }[];
-  const allDecisions = (decisionData ?? []) as GraphDecision[];
+  const allDecisions = ((decisionData ?? []) as GraphDecision[]).sort(
+    (a, b) => a.number - b.number,
+  );
   const allRelations = (relationData ?? []) as RelationRow[];
 
   const base = `/${ws}/canvas`;
@@ -128,6 +133,11 @@ export default async function CanvasPage({
     focusNumber === null
       ? null
       : (allDecisions.find((decision) => decision.number === focusNumber) ?? null);
+  // Asked for by ref but not in the loaded set: either it doesn't exist, or it fell outside
+  // the DECISION_LIMIT most recent decisions. Either way, drawing an unfiltered graph
+  // without saying so reads as the request being silently dropped.
+  const focusMissing =
+    focusNumber !== null && !focusDecision ? formatDecisionRef(focusNumber) : null;
 
   const scoped = filterDecisions(allDecisions, {
     projectId: project?.id ?? null,
@@ -239,7 +249,12 @@ export default async function CanvasPage({
             {graph.nodes.length} {graph.nodes.length === 1 ? "record" : "records"} ·{" "}
             {graph.edges.length} {graph.edges.length === 1 ? "relation" : "relations"}
             {graph.hiddenUnlinked > 0 ? ` · ${graph.hiddenUnlinked} unlinked hidden` : ""}
-            {allDecisions.length >= DECISION_LIMIT ? ` · showing the first ${DECISION_LIMIT}` : ""}
+            {allDecisions.length >= DECISION_LIMIT
+              ? ` · showing the most recent ${DECISION_LIMIT} decisions`
+              : ""}
+            {allRelations.length >= RELATION_LIMIT
+              ? ` · showing the first ${RELATION_LIMIT} relations`
+              : ""}
           </p>
           <h1 className="mt-1 font-display text-3xl leading-tight tracking-tight">Canvas</h1>
           <p className="mt-2 text-sm text-ink-soft">
@@ -258,6 +273,7 @@ export default async function CanvasPage({
         query={query}
         projects={projects.map((entry) => ({ slug: entry.slug, name: entry.name }))}
         focusRef={focusDecision ? formatDecisionRef(focusDecision.number) : null}
+        focusMissing={focusMissing}
       />
 
       {allDecisions.length === 0 ? (
