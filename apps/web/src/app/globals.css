@@ -20,7 +20,12 @@
   --color-paper-line: #e3d9ca; /* ruled lines, hairline borders */
   --color-ink: #1c1917; /* body text */
   --color-ink-soft: #57534e; /* secondary text */
-  --color-ink-faint: #a8a29e; /* captions, disabled */
+  /*
+   * The margin voice. It must stay quieter than the body without dropping below AA: every
+   * date, docket and section rule in the archive is set in it, at 10–12px, and rows dim to
+   * paper-edge on hover. 5.1:1 on paper, 4.6:1 on paper-edge.
+   */
+  --color-ink-faint: #6f6862;
 
   /* --- accent: stamp pad ------------------------------------------------ */
   --color-stamp: #7c2d12;
@@ -30,7 +35,7 @@
   --color-ink-draft: #78716c; /* pencil: not yet inked */
   --color-ink-decided: #1e3a5f; /* iron gall blue-black: it stands */
   --color-ink-challenged: #a13a1a; /* red ink in the margin */
-  --color-ink-closed: #8c857c; /* faded: superseded, reverted, merged */
+  --color-ink-closed: #6f665d; /* faded graphite: superseded, reverted, merged */
 
   /* --- type ------------------------------------------------------------- */
   --font-display: var(--font-newsreader), Georgia, "Times New Roman", serif;
@@ -59,13 +64,13 @@
   --color-paper-line: #332b24;
   --color-ink: #f2ece3;
   --color-ink-soft: #b8ada0;
-  --color-ink-faint: #7a6f63;
+  --color-ink-faint: #9a9086;
   --color-stamp: #d9744a;
   --color-stamp-soft: #b85c37;
   --color-ink-draft: #8a8078;
   --color-ink-decided: #8fb4dd;
   --color-ink-challenged: #e08a63;
-  --color-ink-closed: #6f665d;
+  --color-ink-closed: #948a80;
 }
 
 @layer base {
@@ -114,14 +119,18 @@
     padding: 0.25rem 0.625rem;
     border: 2px solid color-mix(in oklab, var(--color-stamp) 70%, transparent);
     border-radius: 2px;
-    color: color-mix(in oklab, var(--color-stamp) 80%, transparent);
+    /*
+     * Full-strength ink. The pressed-by-hand feel comes from the rotation, the softened
+     * border and the blend mode — not from thinning the letters: at 10–11px the stamp is
+     * the only place a closed record states its status, so it has to survive AA.
+     */
+    color: var(--color-stamp);
     font-family: var(--font-sans);
     font-size: 0.6875rem;
     font-weight: 700;
     letter-spacing: 0.14em;
     text-transform: uppercase;
     transform: rotate(-3deg);
-    opacity: 0.85;
     mix-blend-mode: multiply;
   }
 
@@ -201,9 +210,13 @@
    * Relation labels on the canvas must stay readable when a route passes behind a card:
    * React Flow paints nodes over the edge-label layer, which clipped labels mid-word.
    * They are small, opaque and few, so lifting them above the cards costs nothing.
+   *
+   * It has to clear 1000, not 4: React Flow gives the selected node `z-index: 1000`
+   * (elevateNodesOnSelect), in the same stacking context, so a label next to the card the
+   * reader just clicked was still being cut mid-word.
    */
   .react-flow__edgelabel-renderer {
-    z-index: 4;
+    z-index: 1001;
   }
 }
 

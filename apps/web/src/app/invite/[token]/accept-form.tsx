@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
+import { primaryButtonClass } from "@/components/ui";
 import { type AcceptState, acceptInvitation } from "./actions";
 
 const initial: AcceptState = {};
@@ -14,11 +15,11 @@ export function AcceptForm({ token, label }: { token: string; label: string }) {
       <button
         type="submit"
         disabled={pending}
-        className="w-full rounded-md bg-neutral-100 px-3 py-2 text-sm font-medium text-neutral-950 hover:bg-white disabled:opacity-50"
+        className={`${primaryButtonClass} w-full justify-center px-3 py-2 text-sm`}
       >
         {pending ? "Joining…" : label}
       </button>
-      {state.error ? <p className="text-sm text-red-400">{state.error}</p> : null}
+      {state.error ? <p className="text-sm text-ink-challenged">{state.error}</p> : null}
     </form>
   );
 }

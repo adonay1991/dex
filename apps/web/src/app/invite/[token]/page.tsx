@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { buttonClass, primaryButtonClass } from "@/components/ui";
 import { createClient } from "@/lib/supabase/server";
 import { AcceptForm } from "./accept-form";
 import { lookupInvitation } from "./actions";
@@ -14,15 +15,15 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
     return (
       <main className="flex min-h-full items-center justify-center p-8">
         <div className="w-full max-w-sm space-y-4">
-          <h1 className="font-mono text-2xl font-bold tracking-tight">dex</h1>
-          <p className="text-sm text-neutral-400">
+          <h1 className="font-display text-2xl tracking-tight">dex</h1>
+          <p className="text-sm text-ink-soft">
             You need an account before you can join a workspace. Sign in (or create an account) and
             then open this invitation link again.
           </p>
           <Link
             href={`/login?next=/invite/${encodeURIComponent(token)}`}
             prefetch={false}
-            className="inline-block rounded-md bg-neutral-100 px-3 py-2 text-sm font-medium text-neutral-950 hover:bg-white"
+            className={`${primaryButtonClass} px-3 py-2 text-sm`}
           >
             Sign in
           </Link>
@@ -38,10 +39,10 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
   return (
     <main className="flex min-h-full items-center justify-center p-8">
       <div className="w-full max-w-sm space-y-4">
-        <h1 className="font-mono text-2xl font-bold tracking-tight">dex</h1>
+        <h1 className="font-display text-2xl tracking-tight">dex</h1>
         {invitation ? (
           <>
-            <p className="text-sm text-neutral-300">
+            <p className="text-sm text-ink-soft">
               You were invited to <strong>{invitation.workspaceName}</strong> as{" "}
               <span className="font-mono text-xs">{invitation.role}</span>.
             </p>
@@ -49,15 +50,11 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
           </>
         ) : (
           <>
-            <p className="text-sm text-neutral-400">
+            <p className="text-sm text-ink-soft">
               This invitation link is not valid for {user.email} — it may have expired, been used
               already, or been sent to a different address.
             </p>
-            <Link
-              href="/"
-              prefetch={false}
-              className="inline-block rounded-md border border-neutral-700 px-3 py-2 text-sm hover:border-neutral-400"
-            >
+            <Link href="/" prefetch={false} className={`${buttonClass} px-3 py-2 text-sm`}>
               Go to dex
             </Link>
           </>

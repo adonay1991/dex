@@ -65,7 +65,9 @@ export default async function SharesPage({ params }: { params: Promise<{ ws: str
               <li key={link.id} className="ledger-row">
                 <div className="flex flex-wrap items-baseline gap-x-2 sm:flex-col sm:gap-0.5">
                   <Docket>{link.token_prefix}…</Docket>
-                  <span className="margin-note text-ink-soft">issued {fmt(link.created_at)}</span>
+                  <span className="margin-note text-ink-soft whitespace-nowrap">
+                    issued {fmt(link.created_at)}
+                  </span>
                 </div>
 
                 <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-4 gap-y-2">

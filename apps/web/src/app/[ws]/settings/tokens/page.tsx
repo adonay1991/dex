@@ -80,7 +80,9 @@ export default async function TokensPage({ params }: { params: Promise<{ ws: str
                   <th className="margin-note text-ink-soft py-2 pr-3 font-normal">Prefix</th>
                   <th className="margin-note text-ink-soft py-2 pr-3 font-normal">Scopes</th>
                   <th className="margin-note text-ink-soft py-2 pr-3 font-normal">Expires</th>
-                  <th className="margin-note text-ink-soft py-2 pr-3 font-normal">Last used</th>
+                  <th className="margin-note text-ink-soft py-2 pr-3 font-normal whitespace-nowrap">
+                    Last used
+                  </th>
                   <th className="margin-note text-ink-soft py-2 pr-3 font-normal">State</th>
                   <th className="py-2" />
                 </tr>
@@ -97,10 +99,10 @@ export default async function TokensPage({ params }: { params: Promise<{ ws: str
                       <td className="py-2.5 pr-3 font-mono text-xs text-ink-soft">
                         {token.scopes.join(" ")}
                       </td>
-                      <td className="py-2.5 pr-3 font-mono text-xs text-ink-soft">
+                      <td className="py-2.5 pr-3 font-mono text-xs text-ink-soft whitespace-nowrap">
                         {formatDate(token.expires_at)}
                       </td>
-                      <td className="py-2.5 pr-3 font-mono text-xs text-ink-soft">
+                      <td className="py-2.5 pr-3 font-mono text-xs text-ink-soft whitespace-nowrap">
                         {formatDate(token.last_used_at)}
                       </td>
                       <td className={`py-2.5 pr-3 whitespace-nowrap ${state.ink}`}>
