@@ -43,12 +43,14 @@ El gate es `bun run ci:local`: `lint`, `typecheck`, `bun test`, `test:db` y `bui
 orden, y se detiene en el primer fallo. `test:db` ejecuta las suites SQL de
 `supabase/tests/` y necesita el stack levantado — aquí `psql` no está en el PATH, así que
 entra por `docker exec` en el contenedor `supabase_db_dex`. Desde el 07-08-2026 el
-repositorio tiene remoto (`adonay1991/dex`, privado), así que `.github/workflows/ci.yml`
-por fin se ejecuta — **y está en rojo**: los dos jobs dan por hecha una base de datos
-sembrada que el workflow no proporciona, de modo que `ci:local` sigue siendo el único gate
-que significa algo. El diagnóstico y lo que necesita una segunda máquina:
-[docs/HANDOFF.md](docs/HANDOFF.md). Para qué sirve cada paso, las copias de seguridad y lo
-que exige credenciales: [docs/OPERATOR.es.md](docs/OPERATOR.es.md).
+repositorio tiene remoto (`adonay1991/dex`, privado), así que `.github/workflows/ci.yml` se
+ejecuta en cada push y en cada pull request, en dos jobs: `checks` se lleva el lint, el
+typecheck, las suites que no necesitan base de datos y el build; `db` levanta el stack
+completo de Supabase, **lo siembra**, y ejecuta las dos guardas que afirman contra filas
+reales. La primera ejecución, antes de ese reparto, salió roja en los dos jobs por falta de
+ese seed. Para qué sirve cada paso, cómo levantar el proyecto en una segunda máquina, las
+copias de seguridad y lo que exige credenciales:
+[docs/OPERATOR.es.md](docs/OPERATOR.es.md).
 
 Convenciones: Bun siempre (nunca npm ni yarn; el binario `dex` es un punto de entrada `.ts`
 y requiere Bun — la distribución compilada llegará cuando el CLI salga del monorepo) ·

@@ -427,18 +427,28 @@ dark mode por tokens semánticos con variantes `dark:` explícitas en badges (go
       workflow, no del producto: las suites de RLS y de dominio pasan, y `bun run ci:local`
       sigue verde en local. Lección: un CI que nunca se ha ejecutado no es un CI que
       funcione — es una hipótesis.
-- [ ] **Arreglar el CI** — escrito, verde en local, pendiente de su primera ejecución en
-      GitHub (rama `fix/ci-seeded-db-job`). El job `db` levanta el stack completo
-      (`supabase start`, no `supabase db start` — `embeds.test.ts` necesita PostgREST, no
-      solo Postgres), siembra y ejecuta allí las dos guardas que afirman contra filas
-      reales; `checks` se queda con lo que no necesita base de datos. El obstáculo que se
-      había dado por bueno no existía: `scripts/dev-seed.sh` **sí** es reutilizable en CI,
-      porque el runner tiene Docker, el nombre `supabase_db_dex` lo deriva la CLI del
-      `project_id` en cualquier máquina, y el propio script genera `apps/web/.env.local`
-      llamando a `dev-env.sh` cuando falta. Lo que hubo que cambiar fue la otra mitad: la
-      guarda de embeds se colgaba de `CI`, que GitHub pone en **todos** los jobs, así que
-      exigía una base de datos al job que por diseño no la tiene — ahora se cuelga de
-      `DEX_REQUIRE_DB`, que pone quien la provee. Detalle en `docs/HANDOFF.md` §3.
+- [x] **CI en verde** (2026-08-07, PR #1, run `31173527475`): `checks` en 51 s y `db` en
+      2 min 39 s. El job `db` levanta el stack completo (`supabase start`, no `supabase db
+      start` — `embeds.test.ts` necesita PostgREST, no solo Postgres), siembra y ejecuta
+      allí las dos guardas que afirman contra filas reales; `checks` se queda con lo que no
+      necesita base de datos. El obstáculo que se había dado por bueno no existía:
+      `scripts/dev-seed.sh` **sí** es reutilizable en CI, porque el runner tiene Docker, el
+      nombre `supabase_db_dex` lo deriva la CLI del `project_id` en cualquier máquina, y el
+      propio script genera `apps/web/.env.local` llamando a `dev-env.sh` cuando falta. Lo
+      que hubo que cambiar fue la otra mitad, y no estaba en el diagnóstico: la guarda de
+      embeds se colgaba de `CI`, que GitHub pone en **todos** los jobs, así que exigía una
+      base de datos al job que por diseño no la tiene — ahora se cuelga de
+      `DEX_REQUIRE_DB`, que pone quien la provee.
+      Corolario de la lección anterior: el verde tampoco se da por bueno solo. Se leyó el
+      log del job antes de declararlo — el seed crea el usuario, las cuatro suites SQL
+      pasan y `test:embeds` ejecuta 7 pruebas contra PostgREST, que es lo contrario de un
+      salto silencioso.
+- [ ] **Los 6 hallazgos de seguridad de casara aplazados el 09-07** siguen sin revisar: su
+      condición de revisión venció y por eso Salud abre con 3 deudas vencidas. Es
+      contenido, no código.
+- [ ] **Si se importan los 18 ADRs de casara**: ninguno lleva fecha y el importador cae en
+      `mtime`, así que los 18 aterrizarían el mismo día. Habría que derivar la fecha del
+      primer commit de git de cada fichero antes de importarlos.
 - [ ] Acciones del operador antes del despliegue real: ver `docs/OPERATOR.md` §3
       (proyecto Supabase cloud + Pro, Vercel, OAuth Microsoft/Google, webhook de Teams,
       `ANTHROPIC_API_KEY` si se quiere extracción in-app). El repo remoto ya está hecho.

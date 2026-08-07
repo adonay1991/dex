@@ -29,9 +29,9 @@ Full gate: `bun run ci:local`. It runs `lint`, `typecheck`, `bun test`, `test:db
 `.github/workflows/ci.yml`, which splits them across two jobs: `checks` for everything
 that needs no database, `db` for the full stack — started, seeded, and only then measured.
 The workflow ran for the first time on 2026-08-07, the day the repo got a remote, and
-**failed on both jobs**: neither seeded the database that `embeds_test.sql` and
-`embeds.test.ts` require, and the guards abort rather than pass over an empty one. Full
-diagnosis in [HANDOFF.md](HANDOFF.md) §2.
+failed on both jobs — neither seeded the database that `embeds_test.sql` and
+`embeds.test.ts` require, and the guards abort rather than pass over an empty one. Fixed
+the same day: green on both jobs since PR #1, `checks` in 51 s and `db` in 2 min 39 s.
 
 Three steps deserve a note:
 
@@ -136,3 +136,44 @@ non-deferrable self-references (`merged_into_id`, `retracts_event_id`), and the
 
 Once a cloud project exists this becomes its provider's job. Until then the dump above is
 the only copy in existence.
+
+## 5. A second machine
+
+Bringing the project up from a clone:
+
+```bash
+git clone git@github.com:adonay1991/dex.git
+cd dex
+bun install
+bun run db:start          # local Supabase in Docker + migrations
+bun run dev:env           # writes apps/web/.env.local from `supabase status`
+bun run db:seed           # dev user + "atlax" workspace + the 3 casara cases
+bun run --filter '@dex/web' dev    # http://localhost:3100
+bun run ci:local          # the full gate, once
+```
+
+Requirements: **Bun** (never npm or yarn), **Docker**, and the **Supabase CLI** (verified
+with 2.109–2.110). `scripts/dev-seed.sh` also uses `python3` and `curl`. The container name
+(`supabase_db_dex`) is derived by the CLI from the `project_id` in `supabase/config.toml`,
+so every `docker exec` in the scripts and in this guide works unchanged on any machine —
+including a CI runner.
+
+**The decisions do not travel in the repository.** It carries the schema and the scripts;
+the rows live in each machine's local Postgres, and a fresh clone starts empty. Two scripts
+rebuild what is reproducible:
+
+```bash
+bun run db:seed                          # DEC-1..DEC-6, the 3 casara cases
+bun scripts/backfill-casara-july.ts      # DEC-7..DEC-25, the 19 July decisions
+```
+
+Anything captured by hand on the other machine is **not** among them — for that you need a
+dump (§4).
+
+Two rules while there is no cloud project:
+
+- **One writer per checkout.** If both machines will touch the repo at once, separate
+  branches; never switch branch in a checkout someone else is using.
+- **The databases do not sync.** They are two independent local Postgres instances, so each
+  machine has its own history and they only agree on what the seed scripts generate. The
+  cloud project in §3 is the way out.
