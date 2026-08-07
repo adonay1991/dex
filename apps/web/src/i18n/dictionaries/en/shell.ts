@@ -27,6 +27,7 @@ export const shell = {
     noProjects: "None yet",
     newProject: "+ New project",
     workspaces: "Workspaces",
+    newWorkspace: "+ New workspace",
   },
 
   /** ⌘K. The commands are written here; the records it finds carry their own titles. */
