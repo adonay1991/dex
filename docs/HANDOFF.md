@@ -62,25 +62,50 @@ El comentario del propio fichero lo explica:
 
 El job `checks` no levanta ningún stack. De nuevo: el test cumple, el workflow no.
 
-## 3. El arreglo, que está sin hacer y por qué
+## 3. El arreglo, escrito el 2026-08-07 en `fix/ci-seeded-db-job`
 
-No es un parche de una línea, y por eso se dejó pendiente de decisión en vez de improvisarlo:
+El diagnóstico de §2 acertaba en el qué y se equivocaba en una de las dos causas.
 
-- El job con base de datos usa `supabase db start`, que arranca **solo Postgres**. Las
-  suites SQL se conforman con eso, pero `embeds.test.ts` habla por HTTP con **PostgREST**,
-  que solo levanta `supabase start` (stack completo, y más lento).
-- Ninguno de los dos jobs siembra. El sembrador que existe, `scripts/dev-seed.sh`, **no es
-  reutilizable en CI tal cual**: depende de `docker exec supabase_db_dex` y de leer
-  `apps/web/.env.local`. Haría falta un camino de seed que derive las claves de
-  `supabase status`.
+**Lo que sí era como se contó:** el job con base de datos usaba `supabase db start`, que
+arranca **solo Postgres**. Las suites SQL se conforman con eso, pero `embeds.test.ts` habla
+por HTTP con **PostgREST**, y el seed crea su usuario contra la **API de auth**; las dos
+cosas solo las levanta `supabase start` (stack completo, y más lento). Y ninguno de los dos
+jobs sembraba.
 
-La forma que encaja con el diseño: **un solo job con base de datos** que levante el stack
-completo, siembre, y ejecute ahí tanto las suites SQL como las pruebas que necesitan la
-base; y que `checks` se quede con las unitarias, que son la mayoría y corren en segundos.
+**Lo que no:** se dio por supuesto que `scripts/dev-seed.sh` no era reutilizable en CI. Sí
+lo es. El runner de GitHub trae Docker; el nombre `supabase_db_dex` lo deriva la CLI del
+`project_id` de `config.toml`, igual en cualquier máquina; y el script ya genera
+`apps/web/.env.local` llamando a `dev-env.sh` cuando no existe, que es exactamente el
+camino que deriva las claves de `supabase status`. No hizo falta escribir un sembrador
+nuevo: bastó con llamar al que había.
 
-Mientras tanto, **el gate real sigue siendo `bun run ci:local`**, igual que antes de haber
-remoto. Un CI rojo en GitHub no bloquea nada: no hay despliegue conectado ni protección de
-rama.
+La otra mitad del arreglo sí era código, y esa no estaba en el diagnóstico: la guarda de
+`embeds.test.ts` se colgaba de la variable `CI`, que GitHub Actions pone en **todos** los
+jobs. Exigía por tanto una base de datos también al job que por diseño no la tiene, así que
+partir el trabajo en dos no habría bastado. Ahora se cuelga de `DEX_REQUIRE_DB`, que pone
+quien provee la base: `bun run test:embeds` y el job `db`. Su simétrica es
+`bun run test:unit`, que corre todo menos ese fichero.
+
+El workflow queda así:
+
+| Job | Pasos |
+|---|---|
+| `checks` | `install`, `lint`, `typecheck`, `test:unit` (13 ficheros, ~200 ms), `build` |
+| `db` | `install`, `supabase start`, `dev:env`, `db:seed`, `test:db` (4 suites SQL), `test:embeds` |
+
+`ci:local` gana `DEX_REQUIRE_DB=1` en su `bun test` por la misma razón: ese gate ya exige el
+stack levantado para `test:db`, de modo que una guarda que se saltara en silencio sería un
+agujero en él.
+
+Verificado en local (Linux, 2026-08-07): `bun run ci:local` verde — 193 pruebas en 14
+ficheros, 4 suites SQL PASS, build OK; y la guarda comprobada **por mutación** en sus tres
+modos (stack vivo → 7 pasan · stack inalcanzable con `DEX_REQUIRE_DB` → falla · stack
+inalcanzable con `CI=true` y sin la variable → se salta). Lo que **no** está verificado es
+la ejecución en GitHub, que para un CI es la única prueba que cuenta: hasta que ese run
+exista, este arreglo es una hipótesis mejor fundada, no un hecho.
+
+Mientras tanto, **el gate real sigue siendo `bun run ci:local`**. Un CI rojo en GitHub no
+bloquea nada de todas formas: no hay despliegue conectado ni protección de rama.
 
 ## 4. Arrancar en una máquina nueva
 
@@ -142,7 +167,9 @@ falta ningún volcado: los scripts bastan.
 
 ## 7. Lo que sigue abierto
 
-1. **Arreglar el CI** — §3 de este documento. Decisión pendiente.
+1. **Ver el CI en verde** — el arreglo está escrito (§3) y verde en local; falta abrir el
+   PR de `fix/ci-seeded-db-job` y comprobar que los dos jobs pasan en GitHub. Ese run es la
+   condición de caducidad de este documento.
 2. **Proyecto de Supabase en la nube** — lo va a montar el operador desde la máquina Linux.
    Es la vía para que las dos máquinas compartan datos de verdad. Ver OPERATOR §3.
 3. **Los 6 hallazgos de seguridad de casara aplazados el 09-07** siguen sin revisar; su

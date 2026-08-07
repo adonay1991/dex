@@ -427,12 +427,18 @@ dark mode por tokens semánticos con variantes `dark:` explícitas en badges (go
       workflow, no del producto: las suites de RLS y de dominio pasan, y `bun run ci:local`
       sigue verde en local. Lección: un CI que nunca se ha ejecutado no es un CI que
       funcione — es una hipótesis.
-- [ ] **Arreglar el CI**: un solo job con base de datos que levante el stack completo
+- [ ] **Arreglar el CI** — escrito, verde en local, pendiente de su primera ejecución en
+      GitHub (rama `fix/ci-seeded-db-job`). El job `db` levanta el stack completo
       (`supabase start`, no `supabase db start` — `embeds.test.ts` necesita PostgREST, no
-      solo Postgres), siembre, y ejecute allí las suites que dependen de la base; `checks`
-      se queda con las unitarias. Obstáculo conocido: `scripts/dev-seed.sh` no es
-      reutilizable en CI (depende de `docker exec supabase_db_dex` y de leer
-      `apps/web/.env.local`). Detalle en `docs/HANDOFF.md` §3.
+      solo Postgres), siembra y ejecuta allí las dos guardas que afirman contra filas
+      reales; `checks` se queda con lo que no necesita base de datos. El obstáculo que se
+      había dado por bueno no existía: `scripts/dev-seed.sh` **sí** es reutilizable en CI,
+      porque el runner tiene Docker, el nombre `supabase_db_dex` lo deriva la CLI del
+      `project_id` en cualquier máquina, y el propio script genera `apps/web/.env.local`
+      llamando a `dev-env.sh` cuando falta. Lo que hubo que cambiar fue la otra mitad: la
+      guarda de embeds se colgaba de `CI`, que GitHub pone en **todos** los jobs, así que
+      exigía una base de datos al job que por diseño no la tiene — ahora se cuelga de
+      `DEX_REQUIRE_DB`, que pone quien la provee. Detalle en `docs/HANDOFF.md` §3.
 - [ ] Acciones del operador antes del despliegue real: ver `docs/OPERATOR.md` §3
       (proyecto Supabase cloud + Pro, Vercel, OAuth Microsoft/Google, webhook de Teams,
       `ANTHROPIC_API_KEY` si se quiere extracción in-app). El repo remoto ya está hecho.

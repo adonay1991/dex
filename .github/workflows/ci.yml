@@ -14,7 +14,10 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run lint
       - run: bun run typecheck
-      - run: bun test
+      # Everything that does not need a database — 13 files, a couple of hundred
+      # milliseconds. The one suite that does (the PostgREST embed guard) runs in the `db`
+      # job below, where there is a database to run it against.
+      - run: bun run test:unit
       # `use server` exports that are not async functions pass lint+typecheck and only
       # break at build — without this step the first place that shows up is production.
       - run: bun run --filter '@dex/web' build
@@ -27,16 +30,27 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
       - uses: supabase/setup-cli@v1
         with:
           version: latest
-      # Applies every migration from scratch — fails on drift or broken SQL.
-      - run: supabase db start
-      # SQL test suites (RLS matrix + domain behavior spec); each rolls back.
-      - run: |
-          for f in supabase/tests/*_test.sql; do
-            echo "== $f"
-            psql "$DB_URL" -v ON_ERROR_STOP=1 -f "$f"
-          done
-        env:
-          DB_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+      # The seed and the embed guard are Bun scripts, so the dependencies come first.
+      - run: bun install --frozen-lockfile
+      # The full stack, not `supabase db start`: the seed creates its user through the
+      # auth API and the embed guard talks to PostgREST over HTTP, and `db start` brings
+      # up Postgres alone. It still applies every migration from scratch, so drift and
+      # broken SQL fail here exactly as before.
+      - run: supabase start
+      # Writes apps/web/.env.local from `supabase status` — where the seed and the embed
+      # guard read the service-role key from. Same script the operator runs locally.
+      - run: bun run dev:env
+      # Both database suites assert against rows on purpose: an embed checked against an
+      # empty table checks nothing, which is the silent pass they exist to prevent. This
+      # step is what the old workflow was missing, and why this job was red.
+      - run: bun run db:seed
+      # The SQL suites, through the same script as the local gate — which also refuses to
+      # run against a schema with unapplied migrations. Each suite rolls back.
+      - run: bun run test:db
+      # DEX_REQUIRE_DB (set by the script) turns "stack unreachable" from a skip into a
+      # failure. Here the database is part of the job, so a skip would be a lie.
+      - run: bun run test:embeds
