@@ -42,10 +42,13 @@ bun run --filter '@dex/web' dev     # http://localhost:3100
 El gate es `bun run ci:local`: `lint`, `typecheck`, `bun test`, `test:db` y `build`, en ese
 orden, y se detiene en el primer fallo. `test:db` ejecuta las suites SQL de
 `supabase/tests/` y necesita el stack levantado — aquí `psql` no está en el PATH, así que
-entra por `docker exec` en el contenedor `supabase_db_dex`. El repositorio no tiene remoto,
-de modo que `.github/workflows/ci.yml` no se ha ejecutado nunca: este comando es el único
-gate que hay. Para qué sirve cada paso, las copias de seguridad y lo que exige
-credenciales: [docs/OPERATOR.es.md](docs/OPERATOR.es.md).
+entra por `docker exec` en el contenedor `supabase_db_dex`. Desde el 07-08-2026 el
+repositorio tiene remoto (`adonay1991/dex`, privado), así que `.github/workflows/ci.yml`
+por fin se ejecuta — **y está en rojo**: los dos jobs dan por hecha una base de datos
+sembrada que el workflow no proporciona, de modo que `ci:local` sigue siendo el único gate
+que significa algo. El diagnóstico y lo que necesita una segunda máquina:
+[docs/HANDOFF.md](docs/HANDOFF.md). Para qué sirve cada paso, las copias de seguridad y lo
+que exige credenciales: [docs/OPERATOR.es.md](docs/OPERATOR.es.md).
 
 Convenciones: Bun siempre (nunca npm ni yarn; el binario `dex` es un punto de entrada `.ts`
 y requiere Bun — la distribución compilada llegará cuando el CLI salga del monorepo) ·

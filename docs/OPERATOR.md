@@ -26,8 +26,11 @@ are never redirected.
 
 Full gate: `bun run ci:local`. It runs `lint`, `typecheck`, `bun test`, `test:db` and
 `build`, in that order, stopping at the first failure. Those are the same checks as
-`.github/workflows/ci.yml` — and since the repo has no remote, that workflow has never
-run: this command is the only gate there is.
+`.github/workflows/ci.yml`, which ran for the first time on 2026-08-07 — the day the repo
+got a remote — **and failed on both jobs**: neither seeds the database that
+`embeds_test.sql` and `embeds.test.ts` require, and the guards abort rather than pass over
+an empty one. Until that is fixed this command is still the only gate that means anything.
+Full diagnosis in [HANDOFF.md](HANDOFF.md) §2.
 
 Two steps deserve a note:
 
@@ -66,7 +69,7 @@ your personal PAT. Captures from agent tokens are forced to `draft` and land in
 
 | What | Why it needs you | How to enable |
 |---|---|---|
-| **GitHub repo** | The repo has no remote; commits are local only. | `gh repo create dex --private --source . --push` (personal account: `adonay1991`). |
+| **GitHub repo** — **done (2026-08-07)** | Was local-only; now pushed so a second machine can work the repo. | `adonay1991/dex`, **private** — and it must stay private: `scripts/backfill-casara-july.ts` holds 19 internal casara decisions. Created with `gh repo create dex --private --source . --push`. The active gh account is normally the work one (`aguilarte2023`): switch to `adonay1991` for network operations and restore afterwards. |
 | **Supabase cloud project** | Production database + backups (Pro plan ≈ $25/mo — free tier has no backups and pauses). | Create the project, then `supabase link --project-ref <ref>` and `supabase db push`. Set the env vars in Vercel. |
 | **Vercel deploy** | Hosting + the weekly cron (`apps/web/vercel.json` already declares it: Mondays 07:00 UTC). | `vercel link` and set `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_JWT_SECRET`, `NEXT_PUBLIC_APP_URL`, `CRON_SECRET`. |
 | **Provider sign-in (Google / Microsoft)** — **deferred, not implemented** | Not a switch: it is code nobody has written. Nothing under `apps/web/src` calls `signInWithOAuth`, so no provider flow can start. `/auth/callback` exists but only finishes a flow something else began, and turning the providers on in the Supabase dashboard changes nothing by itself. | Deferred — you have said you do not need it yet, and email+password is the only way in. To pick it up: add a provider button on `/{es\|en}/login` (`apps/web/src/app/[locale]/login/page.tsx`) calling `supabase.auth.signInWithOAuth({ provider, options: { redirectTo: <origin>/auth/callback } })`, then register client id/secret in each console (Microsoft = `azure`, tenant `common`) and enable the provider in Supabase. |
@@ -80,8 +83,9 @@ your personal PAT. Captures from agent tokens are forced to `draft` and land in
 > **`supabase db reset` deletes every decision you have recorded.** It drops the database
 > and replays the migrations; `bun run db:seed` afterwards restores only the dev user, the
 > "atlax" workspace and the 3 casara cases — never your own captures. Everything lives in
-> the local Docker Postgres (`supabase_db_dex`): no cloud project, no git remote, no other
-> copy. A reset without a dump is unrecoverable. Take the dump below first.
+> the local Docker Postgres (`supabase_db_dex`): there is no cloud project, and the git
+> remote carries code, not data — a clone on another machine starts empty. No other copy
+> exists. A reset without a dump is unrecoverable. Take the dump below first.
 
 `dex export` is the intended long-term path, but **it is not usable today**: it needs an
 API token and `api_token` has 0 rows, and `dex` is not on the PATH (`bun link --cwd

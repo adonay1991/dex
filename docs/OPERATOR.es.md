@@ -27,8 +27,11 @@ enlaces permanentes `/d` no llevan idioma y no se redirigen nunca.
 
 Gate completo: `bun run ci:local`. Ejecuta `lint`, `typecheck`, `bun test`, `test:db` y
 `build`, en ese orden, y se detiene en el primer fallo. Son las mismas comprobaciones que
-`.github/workflows/ci.yml` — y, como el repositorio no tiene remoto, ese workflow no se ha
-ejecutado nunca: este comando es el único gate que hay.
+`.github/workflows/ci.yml`, que se ejecutó por primera vez el 07-08-2026 — el día que el
+repositorio tuvo remoto — **y falló en los dos jobs**: ninguno siembra la base de datos que
+exigen `embeds_test.sql` y `embeds.test.ts`, y las guardas prefieren abortar a pasar sobre
+una base vacía. Hasta que eso se arregle, este comando sigue siendo el único gate que
+significa algo. Diagnóstico completo en [HANDOFF.md](HANDOFF.md) §2.
 
 Dos pasos merecen una nota:
 
@@ -68,7 +71,7 @@ corto) — nunca tu PAT personal. Lo que capturan los tokens de agente nace forz
 
 | Qué | Por qué depende de ti | Cómo activarlo |
 |---|---|---|
-| **Repositorio en GitHub** | El repositorio no tiene remoto; los commits son solo locales. | `gh repo create dex --private --source . --push` (cuenta personal: `adonay1991`). |
+| **Repositorio en GitHub** — **hecho (07-08-2026)** | Era solo local; ahora está subido para poder trabajarlo desde una segunda máquina. | `adonay1991/dex`, **privado** — y privado tiene que seguir: `scripts/backfill-casara-july.ts` contiene 19 decisiones internas de casara. Creado con `gh repo create dex --private --source . --push`. La cuenta gh activa suele ser la de trabajo (`aguilarte2023`): cambia a `adonay1991` para las operaciones de red y restaura después. |
 | **Proyecto de Supabase en la nube** | Base de datos de producción + copias de seguridad (plan Pro ≈ 25 $/mes — el plan gratuito no tiene copias y se suspende). | Crea el proyecto y después `supabase link --project-ref <ref>` y `supabase db push`. Configura las variables de entorno en Vercel. |
 | **Despliegue en Vercel** | Alojamiento + el cron semanal (ya lo declara `apps/web/vercel.json`: lunes a las 07:00 UTC). | `vercel link` y define `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_JWT_SECRET`, `NEXT_PUBLIC_APP_URL`, `CRON_SECRET`. |
 | **Entrada con proveedor (Google / Microsoft)** — **aplazado, sin implementar** | No es un interruptor: es código que no ha escrito nadie. Nada dentro de `apps/web/src` llama a `signInWithOAuth`, así que ningún flujo de proveedor puede arrancar. `/auth/callback` existe, pero solo termina un flujo que empezó otro, y encender los proveedores en el panel de Supabase no cambia nada por sí solo. | Aplazado — has dicho que aún no lo necesitas, y el correo con contraseña es la única puerta. Para retomarlo: añade un botón de proveedor en `/{es\|en}/login` (`apps/web/src/app/[locale]/login/page.tsx`) que llame a `supabase.auth.signInWithOAuth({ provider, options: { redirectTo: <origin>/auth/callback } })`, registra el id y el secreto de cliente en cada consola (Microsoft = `azure`, tenant `common`) y habilita el proveedor en Supabase. |
@@ -83,8 +86,9 @@ corto) — nunca tu PAT personal. Lo que capturan los tokens de agente nace forz
 > datos y vuelve a aplicar las migraciones; `bun run db:seed` después restaura únicamente el
 > usuario de desarrollo, el workspace "atlax" y los 3 casos de casara — jamás tus propias
 > capturas. Todo vive en el Postgres local de Docker (`supabase_db_dex`): no hay proyecto en
-> la nube, ni remoto de git, ni ninguna otra copia. Un reset sin volcado previo es
-> irrecuperable. Haz antes el volcado de abajo.
+> la nube, y el remoto de git lleva código, no datos — un clon en otra máquina arranca
+> vacío. No existe ninguna otra copia. Un reset sin volcado previo es irrecuperable. Haz
+> antes el volcado de abajo.
 
 `dex export` es el camino previsto a largo plazo, pero **hoy no sirve**: necesita un token
 de API y `api_token` tiene 0 filas, y `dex` no está en el PATH (`bun link --cwd

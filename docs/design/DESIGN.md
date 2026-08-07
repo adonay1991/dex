@@ -418,6 +418,21 @@ dark mode por tokens semánticos con variantes `dark:` explícitas en badges (go
       Refutados con prueba, y por tanto NO tocados: el merge como quinta arista del canvas
       (§3 congela el vocabulario a cuatro y §4.4 define el merge como redirección), quitar el
       foco de las aristas (es la paridad de teclado del clic), y el glifo de estado en ⌘K.
+- [x] **Repositorio publicado** (2026-08-07): `adonay1991/dex`, privado, para poder trabajar
+      el proyecto desde dos máquinas. Con ello, **primera ejecución de
+      `.github/workflows/ci.yml` en la vida del proyecto** — y roja en los dos jobs, por una
+      causa común: ninguno siembra la base de datos que exigen `supabase/tests/embeds_test.sql`
+      (guarda en la línea 67) y `apps/web/src/lib/embeds.test.ts` (línea 62), dos guardas
+      escritas para abortar antes que pasar en verde sobre una base vacía. El fallo es del
+      workflow, no del producto: las suites de RLS y de dominio pasan, y `bun run ci:local`
+      sigue verde en local. Lección: un CI que nunca se ha ejecutado no es un CI que
+      funcione — es una hipótesis.
+- [ ] **Arreglar el CI**: un solo job con base de datos que levante el stack completo
+      (`supabase start`, no `supabase db start` — `embeds.test.ts` necesita PostgREST, no
+      solo Postgres), siembre, y ejecute allí las suites que dependen de la base; `checks`
+      se queda con las unitarias. Obstáculo conocido: `scripts/dev-seed.sh` no es
+      reutilizable en CI (depende de `docker exec supabase_db_dex` y de leer
+      `apps/web/.env.local`). Detalle en `docs/HANDOFF.md` §3.
 - [ ] Acciones del operador antes del despliegue real: ver `docs/OPERATOR.md` §3
-      (repo remoto, proyecto Supabase cloud + Pro, Vercel, OAuth Microsoft/Google,
-      webhook de Teams, `ANTHROPIC_API_KEY` si se quiere extracción in-app).
+      (proyecto Supabase cloud + Pro, Vercel, OAuth Microsoft/Google, webhook de Teams,
+      `ANTHROPIC_API_KEY` si se quiere extracción in-app). El repo remoto ya está hecho.
