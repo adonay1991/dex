@@ -293,7 +293,7 @@ const specs: DecisionSpec[] = [
       },
       {
         displayName: "Fravi",
-        role: "author",
+        role: "consulted",
       },
     ],
   },
