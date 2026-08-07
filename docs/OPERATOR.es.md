@@ -30,9 +30,10 @@ Gate completo: `bun run ci:local`. Ejecuta `lint`, `typecheck`, `bun test`, `tes
 `.github/workflows/ci.yml`, repartidas allí en dos jobs: `checks` para todo lo que no
 necesita base de datos, y `db` para el stack completo — levantado, sembrado, y solo
 entonces medido. El workflow se ejecutó por primera vez el 07-08-2026, el día que el
-repositorio tuvo remoto, y **falló en los dos jobs**: ninguno sembraba la base de datos que
+repositorio tuvo remoto, y falló en los dos jobs: ninguno sembraba la base de datos que
 exigen `embeds_test.sql` y `embeds.test.ts`, y las guardas prefieren abortar a pasar sobre
-una base vacía. Diagnóstico completo en [HANDOFF.md](HANDOFF.md) §2.
+una base vacía. Arreglado ese mismo día: en verde en los dos jobs desde el PR #1, `checks`
+en 51 s y `db` en 2 min 39 s.
 
 Tres pasos merecen una nota:
 
@@ -140,3 +141,44 @@ autorreferencias no diferibles (`merged_into_id`, `retracts_event_id`), y el apa
 
 En cuanto exista un proyecto en la nube, esto pasa a ser tarea de su proveedor. Hasta
 entonces, el volcado de arriba es la única copia que existe.
+
+## 5. Una segunda máquina
+
+Levantar el proyecto desde un clon:
+
+```bash
+git clone git@github.com:adonay1991/dex.git
+cd dex
+bun install
+bun run db:start          # Supabase local en Docker + migraciones
+bun run dev:env           # escribe apps/web/.env.local a partir de `supabase status`
+bun run db:seed           # usuario de desarrollo + workspace "atlax" + los 3 casos de casara
+bun run --filter '@dex/web' dev    # http://localhost:3100
+bun run ci:local          # el gate completo, una vez
+```
+
+Requisitos: **Bun** (nunca npm ni yarn), **Docker** y la **CLI de Supabase** (verificado con
+la 2.109-2.110). `scripts/dev-seed.sh` usa además `python3` y `curl`. El nombre del
+contenedor (`supabase_db_dex`) lo deriva la CLI del `project_id` de `supabase/config.toml`,
+así que todos los `docker exec` de los scripts y de esta guía funcionan igual en cualquier
+máquina — incluido un runner de CI.
+
+**Las decisiones no viajan en el repositorio.** Este lleva el esquema y los scripts; las
+filas viven en el Postgres local de cada máquina, y un clon nuevo arranca vacío. Dos
+scripts reconstruyen lo reproducible:
+
+```bash
+bun run db:seed                          # DEC-1..DEC-6, los 3 casos de casara
+bun scripts/backfill-casara-july.ts      # DEC-7..DEC-25, las 19 decisiones de julio
+```
+
+Lo capturado a mano en la otra máquina **no** está entre ellos: para eso hace falta un
+volcado (§4).
+
+Dos reglas mientras no exista el proyecto en la nube:
+
+- **Un escritor por checkout.** Si las dos máquinas van a tocar el repositorio a la vez,
+  ramas separadas; nunca cambiar de rama en un checkout que otro esté usando.
+- **Las bases de datos no se sincronizan.** Son dos Postgres locales independientes, así que
+  cada máquina tiene su propio historial y solo coinciden en lo que generan los scripts de
+  seed. El proyecto en la nube de §3 es la salida.

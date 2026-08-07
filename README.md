@@ -44,9 +44,9 @@ remote (`adonay1991/dex`, private), so `.github/workflows/ci.yml` runs on every 
 pull request, in two jobs: `checks` takes lint, typecheck, the suites that need no
 database and the build; `db` brings up the full Supabase stack, **seeds it**, and runs the
 two guards that assert against real rows. The first run, before that split, was red on
-both jobs for want of that seed — the diagnosis is in
-[docs/HANDOFF.md](docs/HANDOFF.md). What each step is for, plus backups and the
-credentialed work: [docs/OPERATOR.md](docs/OPERATOR.md).
+both jobs for want of that seed. What each step is for, how to bring the project up on a
+second machine, plus backups and the credentialed work:
+[docs/OPERATOR.md](docs/OPERATOR.md).
 
 Conventions: Bun always (never npm/yarn; the `dex` bin is a `.ts` entrypoint and requires
 Bun — a compiled distribution comes when the CLI leaves the monorepo) · versions
