@@ -26,14 +26,21 @@ are never redirected.
 
 Full gate: `bun run ci:local`. It runs `lint`, `typecheck`, `bun test`, `test:db` and
 `build`, in that order, stopping at the first failure. Those are the same checks as
-`.github/workflows/ci.yml`, which ran for the first time on 2026-08-07 — the day the repo
-got a remote — **and failed on both jobs**: neither seeds the database that
-`embeds_test.sql` and `embeds.test.ts` require, and the guards abort rather than pass over
-an empty one. Until that is fixed this command is still the only gate that means anything.
-Full diagnosis in [HANDOFF.md](HANDOFF.md) §2.
+`.github/workflows/ci.yml`, which splits them across two jobs: `checks` for everything
+that needs no database, `db` for the full stack — started, seeded, and only then measured.
+The workflow ran for the first time on 2026-08-07, the day the repo got a remote, and
+**failed on both jobs**: neither seeded the database that `embeds_test.sql` and
+`embeds.test.ts` require, and the guards abort rather than pass over an empty one. Full
+diagnosis in [HANDOFF.md](HANDOFF.md) §2.
 
-Two steps deserve a note:
+Three steps deserve a note:
 
+- **`bun test`** carries `DEX_REQUIRE_DB=1` inside `ci:local`. The embed guard skips
+  itself when PostgREST is unreachable, which is right on a laptop with Docker off and
+  wrong here: the gate already needs the stack up for `test:db`, so a silent skip would be
+  a hole in it. With the variable set, unreachable is a failure. The CI's `db` job sets it
+  the same way, through `bun run test:embeds`; `bun run test:unit` is the mirror image —
+  everything except that file, for the job that has no database.
 - **`test:db`** (`scripts/db-test.sh`) needs the local stack up. `psql` is not on the
   PATH, so it reaches the database through `docker exec` on the `supabase_db_dex`
   container; with the stack down it stops with `start it with: bun run db:start` rather

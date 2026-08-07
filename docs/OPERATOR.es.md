@@ -27,14 +27,22 @@ enlaces permanentes `/d` no llevan idioma y no se redirigen nunca.
 
 Gate completo: `bun run ci:local`. Ejecuta `lint`, `typecheck`, `bun test`, `test:db` y
 `build`, en ese orden, y se detiene en el primer fallo. Son las mismas comprobaciones que
-`.github/workflows/ci.yml`, que se ejecutó por primera vez el 07-08-2026 — el día que el
-repositorio tuvo remoto — **y falló en los dos jobs**: ninguno siembra la base de datos que
+`.github/workflows/ci.yml`, repartidas allí en dos jobs: `checks` para todo lo que no
+necesita base de datos, y `db` para el stack completo — levantado, sembrado, y solo
+entonces medido. El workflow se ejecutó por primera vez el 07-08-2026, el día que el
+repositorio tuvo remoto, y **falló en los dos jobs**: ninguno sembraba la base de datos que
 exigen `embeds_test.sql` y `embeds.test.ts`, y las guardas prefieren abortar a pasar sobre
-una base vacía. Hasta que eso se arregle, este comando sigue siendo el único gate que
-significa algo. Diagnóstico completo en [HANDOFF.md](HANDOFF.md) §2.
+una base vacía. Diagnóstico completo en [HANDOFF.md](HANDOFF.md) §2.
 
-Dos pasos merecen una nota:
+Tres pasos merecen una nota:
 
+- **`bun test`** lleva `DEX_REQUIRE_DB=1` dentro de `ci:local`. La guarda de embeds se
+  salta a sí misma cuando no alcanza PostgREST, que es lo correcto en un portátil con
+  Docker apagado y lo equivocado aquí: el gate ya necesita el stack levantado para
+  `test:db`, así que un salto silencioso sería un agujero en él. Con la variable puesta, no
+  alcanzar el stack es un fallo. El job `db` del CI la pone igual, a través de
+  `bun run test:embeds`; `bun run test:unit` es la imagen simétrica — todo menos ese
+  fichero, para el job que no tiene base de datos.
 - **`test:db`** (`scripts/db-test.sh`) necesita el stack local levantado. `psql` no está en
   el PATH, así que llega a la base de datos por `docker exec` en el contenedor
   `supabase_db_dex`; con el stack parado se detiene con `start it with: bun run db:start` en

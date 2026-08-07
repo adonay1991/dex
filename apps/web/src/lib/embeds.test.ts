@@ -7,7 +7,9 @@ import { EMBEDS } from "./embeds";
  * empty section with no error — the failure mode that kept Health blank from day one.
  *
  * Needs the local stack (`bun run db:start`). Skipped when it is not reachable, so the
- * unit suite still runs on a laptop with Docker off; CI has the database up.
+ * unit suite still runs on a laptop with Docker off. Whoever runs this file with a
+ * database in reach says so with DEX_REQUIRE_DB=1, and then skipping is a failure —
+ * `bun run test:embeds` and the `db` job of the CI both set it.
  */
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "http://127.0.0.1:54321";
@@ -50,16 +52,21 @@ async function reachable(): Promise<boolean> {
 const up = await reachable();
 
 if (!up) {
-  // A laptop with Docker off may skip these; CI never may. There the database is part of
-  // the job, so an unreachable stack means the guard is not running — and a guard that
+  // A laptop with Docker off may skip these; a run that promised a database never may,
+  // because an unreachable stack there means the guard is not running — and a guard that
   // quietly stops running is worse than no guard, because the suite still reads green.
-  const inCi = Boolean(process.env.CI);
+  //
+  // The promise is DEX_REQUIRE_DB, not CI: GitHub sets CI=true in every job, including
+  // the one that deliberately has no database, so keying on it demanded a stack from a
+  // job that was never meant to have one. Now the job that provides the database is the
+  // job that asks for the check.
+  const required = Boolean(process.env.DEX_REQUIRE_DB);
   test(
-    inCi
-      ? "PostgREST embeds — the stack must be up in CI, these checks cannot be skipped"
+    required
+      ? "PostgREST embeds — DEX_REQUIRE_DB is set, so an unreachable stack is a failure"
       : "PostgREST embeds — SKIPPED, local stack unreachable (bun run db:start)",
     () => {
-      expect(inCi).toBe(false);
+      expect(required).toBe(false);
     },
   );
 }

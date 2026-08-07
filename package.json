@@ -31,6 +31,8 @@
     "format": "biome check --write .",
     "typecheck": "bun run --filter '@dex/*' typecheck",
     "test": "bun test",
+    "test:unit": "bun test --path-ignore-patterns='**/embeds.test.ts'",
+    "test:embeds": "DEX_REQUIRE_DB=1 bun test apps/web/src/lib/embeds.test.ts",
     "test:db": "bash scripts/db-test.sh",
     "build": "bun run --filter '@dex/web' build",
     "db:start": "supabase start",
@@ -39,7 +41,7 @@
     "db:seed": "bash scripts/dev-seed.sh",
     "db:reset": "supabase db reset",
     "db:stop": "supabase stop",
-    "ci:local": "bun run lint && bun run typecheck && bun test && bun run test:db && bun run build"
+    "ci:local": "bun run lint && bun run typecheck && DEX_REQUIRE_DB=1 bun test && bun run test:db && bun run build"
   },
   "devDependencies": {
     "@biomejs/biome": "catalog:",

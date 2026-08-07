@@ -40,9 +40,11 @@ The gate is `bun run ci:local`: `lint`, `typecheck`, `bun test`, `test:db` and `
 that order, stopping at the first failure. `test:db` runs the SQL suites in
 `supabase/tests/` and needs the stack up — `psql` is not on the PATH here, so it goes
 through `docker exec` on the `supabase_db_dex` container. Since 2026-08-07 the repo has a
-remote (`adonay1991/dex`, private), so `.github/workflows/ci.yml` finally runs — **and it
-is red**: both jobs assume a seeded database the workflow never provides, so `ci:local`
-remains the only gate that means anything. The diagnosis and what a second machine needs:
+remote (`adonay1991/dex`, private), so `.github/workflows/ci.yml` runs on every push and
+pull request, in two jobs: `checks` takes lint, typecheck, the suites that need no
+database and the build; `db` brings up the full Supabase stack, **seeds it**, and runs the
+two guards that assert against real rows. The first run, before that split, was red on
+both jobs for want of that seed — the diagnosis is in
 [docs/HANDOFF.md](docs/HANDOFF.md). What each step is for, plus backups and the
 credentialed work: [docs/OPERATOR.md](docs/OPERATOR.md).
 
