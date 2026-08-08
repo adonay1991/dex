@@ -14,6 +14,10 @@ export const record: typeof En = {
   statementMissing: "Todavía no consta lo que se decidió — de momento solo está en el título.",
   contextHeading: "Por qué — el contexto de entonces",
 
+  draftGate: {
+    hint: "Escrita a lápiz. No entra en el expediente hasta que alguien lo decida.",
+  },
+
   fields: {
     decided: "Decidida el",
     reviewBy: "Revisar antes de",

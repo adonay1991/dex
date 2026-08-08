@@ -27,6 +27,11 @@ export const record = {
   statementMissing: "No statement recorded yet — what was decided is still only in the title.",
   contextHeading: "Why — context at the time",
 
+  /** Shown on a draft: the triage gesture, where the draft is being read. */
+  draftGate: {
+    hint: "Ruled in pencil. It stays out of the record until someone decides.",
+  },
+
   fields: {
     decided: "Decided",
     reviewBy: "Review by",

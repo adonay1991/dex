@@ -57,6 +57,7 @@ export default async function TriagePage({
         {rows.length > 1 ? (
           <form action={promoteAllDrafts}>
             <input type="hidden" name="ws" value={workspace.slug} />
+            <input type="hidden" name="path" value={`/${locale}/${ws}/triage`} />
             <button type="submit" className={buttonClass}>
               {dict.promoteAll(rows.length)}
             </button>
@@ -113,14 +114,14 @@ export default async function TriagePage({
                   <div className="flex shrink-0 items-center gap-3">
                     <form action={promoteDraft}>
                       <input type="hidden" name="decisionId" value={d.id} />
-                      <input type="hidden" name="ws" value={workspace.slug} />
+                      <input type="hidden" name="path" value={`/${locale}/${ws}/triage`} />
                       <button type="submit" className={primaryButtonClass}>
                         {dict.promote}
                       </button>
                     </form>
                     <form action={discardDraft}>
                       <input type="hidden" name="decisionId" value={d.id} />
-                      <input type="hidden" name="ws" value={workspace.slug} />
+                      <input type="hidden" name="path" value={`/${locale}/${ws}/triage`} />
                       <button
                         type="submit"
                         className="rounded-[3px] px-1 py-1.5 text-xs text-ink-soft transition-colors hover:text-ink-challenged"

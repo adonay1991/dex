@@ -6,6 +6,7 @@ import {
   parseDecisionRef,
 } from "@dex/core";
 import { notFound } from "next/navigation";
+import { discardDraft, promoteDraft } from "@/actions/triage";
 import { ReviewOverdueBadge, StatusBadge } from "@/components/badges";
 import { CopyLink } from "@/components/copy-link";
 import { EventComposer } from "@/components/event-composer";
@@ -14,7 +15,15 @@ import { Link } from "@/components/link";
 import { EvidenceInput, RelationInput } from "@/components/rail-forms";
 import { SharePanel } from "@/components/share-panel";
 import { SupersedePanel } from "@/components/supersede-panel";
-import { Docket, Rule, SectionLabel, Stamp, TypeLabel } from "@/components/ui";
+import {
+  buttonClass,
+  Docket,
+  primaryButtonClass,
+  Rule,
+  SectionLabel,
+  Stamp,
+  TypeLabel,
+} from "@/components/ui";
 import { isLocale } from "@/i18n/config";
 import { getDictionary } from "@/i18n/get-dictionary";
 import { appUrl } from "@/lib/app-url";
@@ -235,6 +244,33 @@ export default async function DecisionDetailPage({
           </div>
         ) : null}
       </header>
+
+      {/* The triage gesture, where the draft is actually being read. It lived only in the
+          queue, so deciding on one meant going back, landing in the project, and finding
+          the queue again — three navigations to answer a question already on screen. */}
+      {decision.status === "draft" ? (
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-ink-draft border-l-2 bg-paper-edge py-3 pr-3 pl-3">
+          <p className="min-w-0 flex-1 text-ink-soft text-sm">{t.draftGate.hint}</p>
+          <div className="flex shrink-0 items-center gap-3">
+            <form action={promoteDraft}>
+              <input type="hidden" name="decisionId" value={decision.id} />
+              {/* Where to come back to: the record refreshes in place, no trip to the queue. */}
+              <input type="hidden" name="path" value={`/${locale}/${ws}/d/${ref}`} />
+              <button type="submit" className={primaryButtonClass}>
+                {dict.health.triage.promote}
+              </button>
+            </form>
+            <form action={discardDraft}>
+              <input type="hidden" name="decisionId" value={decision.id} />
+              {/* Where to come back to: the record refreshes in place, no trip to the queue. */}
+              <input type="hidden" name="path" value={`/${locale}/${ws}/d/${ref}`} />
+              <button type="submit" className={buttonClass}>
+                {dict.health.triage.discard}
+              </button>
+            </form>
+          </div>
+        </div>
+      ) : null}
 
       {terminal ? (
         <p className="mt-4 border-ink-closed border-l-2 py-1 pl-3 text-ink-soft text-sm">
