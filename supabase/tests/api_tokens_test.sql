@@ -206,7 +206,7 @@ select set_config('request.jwt.claims',
   '"workspace_scope":"00000000-0000-0000-0000-0000000bb001"}', true);
 
 do $$
-declare n int;
+declare n int; v_capture uuid;
 begin
   -- the second workspace is a membership this user really has — the token still cannot reach it
   select count(*) into n from public.workspace;
@@ -218,7 +218,34 @@ begin
   -- capture is a write scope: creating inside its own workspace works
   insert into public.decision (workspace_id, project_id, title)
   values ('00000000-0000-0000-0000-0000000bb001', '00000000-0000-0000-0000-0000000bc001',
-          'Captured by an agent');
+          'Captured by an agent')
+  returning id into v_capture;
+
+  -- A decision without its opening event is half a capture, and asserting only on the
+  -- row above is what let migration 0006 ship a policy that made POST /decisions
+  -- impossible for the token it was written for. The event is the assertion.
+  insert into public.decision_event (decision_id, workspace_id, event_type, body)
+  values (v_capture, '00000000-0000-0000-0000-0000000bb001', 'proposed', 'Captured by an agent');
+
+  -- …but only as the FIRST event: appended later it would drag the decision back to draft
+  begin
+    insert into public.decision_event (decision_id, workspace_id, event_type)
+    values (v_capture, '00000000-0000-0000-0000-0000000bb001', 'proposed');
+    raise exception 'an agent token must not re-propose a decision that already has history';
+  exception when insufficient_privilege then null;
+  end;
+
+  -- promotion stays a human gesture, whatever the shape of the attempt
+  begin
+    insert into public.decision_event (decision_id, workspace_id, event_type)
+    values (v_capture, '00000000-0000-0000-0000-0000000bb001', 'decided');
+    raise exception 'an agent token must not promote its own capture';
+  exception when insufficient_privilege then null;
+  end;
+
+  -- what an agent IS for: observing the world around a decision
+  insert into public.decision_event (decision_id, workspace_id, event_type, body)
+  values (v_capture, '00000000-0000-0000-0000-0000000bb001', 'noted', 'Still true a week later');
 
   -- …but not one row outside it
   begin
