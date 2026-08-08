@@ -86,16 +86,27 @@ export interface WorkspaceContext {
 /**
  * Precedence: explicit flags → `.dex.toml` → config defaults.
  *
- * The default project only applies when the workspace also came from the config (or
- * matches it): pairing a repo's workspace with an unrelated default project would
- * silently target the wrong tenant.
+ * An inherited project only applies when the workspace it belongs to is still the one in
+ * play: pairing a workspace with a project from somewhere else would silently target the
+ * wrong tenant. That holds for both sources — the config default (which was already
+ * guarded) and the file (DEC-5): `dex ls -W atlax` from a repo whose `.dex.toml` says
+ * `project = "dex"` asked for atlax and nothing else, so the file's project is dropped
+ * instead of failing with "project not found in atlax: dex".
+ *
+ * A file that declares only `project` (the parser allows it) still applies when no
+ * `--workspace` contradicts it.
  */
 export function resolveContext(input: ResolveContextInput): WorkspaceContext | null {
   const workspace =
     input.explicitWorkspace ?? input.file?.workspace ?? input.config.defaultWorkspace;
   if (!workspace) return null;
 
-  let project = input.explicitProject ?? input.file?.project;
+  let project = input.explicitProject;
+  if (!project && input.file?.project) {
+    const fileApplies =
+      !input.explicitWorkspace || input.explicitWorkspace === input.file.workspace;
+    if (fileApplies) project = input.file.project;
+  }
   if (!project && workspace === input.config.defaultWorkspace) {
     project = input.config.defaultProject;
   }
