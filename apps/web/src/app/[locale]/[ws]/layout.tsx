@@ -49,10 +49,10 @@ export default async function WorkspaceLayout({
       .eq("status", "draft"),
   ]);
 
-  // The spine of the archive: sections, then the projects it is divided into, then the
-  // other archives. Rendered twice — as a fold-out on narrow screens and as a fixed
-  // binding from `lg` up — because a closed <details> cannot be forced open with CSS
-  // reliably across engines.
+  // The spine of the archive: sections, then the archives themselves, then the projects
+  // the current one is divided into — containers before their contents. Rendered twice —
+  // as a fold-out on narrow screens and as a fixed binding from `lg` up — because a
+  // closed <details> cannot be forced open with CSS reliably across engines.
   const spine = (
     <div className="flex flex-1 flex-col gap-7">
       <nav aria-label={shell.nav.archiveLabel} className="space-y-6">
@@ -77,32 +77,15 @@ export default async function WorkspaceLayout({
           </li>
         </ul>
 
-        <div>
-          <p className="margin-note text-ink-soft mb-1.5 pl-2.5">{shell.nav.projects}</p>
-          <ul>
-            {(projects ?? []).map((p) => (
-              <li key={p.slug}>
-                <NavLink href={`/${workspace.slug}/${p.slug}`}>
-                  <span className="truncate">{p.name}</span>
-                </NavLink>
-              </li>
-            ))}
-            {(projects ?? []).length === 0 ? (
-              <li className="pl-2.5 text-sm text-ink-soft">{shell.nav.noProjects}</li>
-            ) : null}
-            <li>
-              <NavLink href={`/${workspace.slug}/settings/projects`}>
-                <span className="truncate text-ink-soft">{shell.nav.newProject}</span>
-              </NavLink>
-            </li>
-          </ul>
-        </div>
+        {/* El espacio de trabajo va antes que los proyectos porque los contiene: es donde
+            viven la pertenencia, la serie DEC-N y la gobernanza que los proyectos heredan.
+            Leerlo debajo invertía esa jerarquía y sugería que un proyecto puede existir
+            por su cuenta.
 
-        {/* Siempre visible, como la sección de proyectos de arriba. Antes se ocultaba con un
-            solo espacio de trabajo, y entonces no había ninguna forma de abrir el segundo:
-            /new solo se alcanzaba escribiendo la dirección a mano, porque la portada
-            redirige a quien ya tiene uno. Una puerta que solo se abre desde fuera no es
-            una puerta. */}
+            Siempre visible. Antes se ocultaba con un solo espacio de trabajo, y entonces
+            no había ninguna forma de abrir el segundo: /new solo se alcanzaba escribiendo
+            la dirección a mano, porque la portada redirige a quien ya tiene uno. Una
+            puerta que solo se abre desde fuera no es una puerta. */}
         <div>
           <p className="margin-note text-ink-soft mb-1.5 pl-2.5">{shell.nav.workspaces}</p>
           <ul>
@@ -125,6 +108,27 @@ export default async function WorkspaceLayout({
             <li>
               <NavLink href="/new">
                 <span className="truncate text-ink-soft">{shell.nav.newWorkspace}</span>
+              </NavLink>
+            </li>
+          </ul>
+        </div>
+
+        <div>
+          <p className="margin-note text-ink-soft mb-1.5 pl-2.5">{shell.nav.projects}</p>
+          <ul>
+            {(projects ?? []).map((p) => (
+              <li key={p.slug}>
+                <NavLink href={`/${workspace.slug}/${p.slug}`}>
+                  <span className="truncate">{p.name}</span>
+                </NavLink>
+              </li>
+            ))}
+            {(projects ?? []).length === 0 ? (
+              <li className="pl-2.5 text-sm text-ink-soft">{shell.nav.noProjects}</li>
+            ) : null}
+            <li>
+              <NavLink href={`/${workspace.slug}/settings/projects`}>
+                <span className="truncate text-ink-soft">{shell.nav.newProject}</span>
               </NavLink>
             </li>
           </ul>
