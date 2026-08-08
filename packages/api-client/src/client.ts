@@ -15,6 +15,7 @@ import type {
   DecisionDetail,
   DecisionListItem,
   ExportFormat,
+  HealthReport,
   ListDecisionsParams,
   MeResponse,
   MutationOptions,
@@ -172,7 +173,25 @@ export class DexClient {
     );
   }
 
-  // ---- search & export ----------------------------------------------------
+  // ---- search, health & export ---------------------------------------------
+
+  /**
+   * The health report of a workspace, optionally narrowed to one project. Every section
+   * is filled in: a leaner response must not turn into `undefined.length` at the caller.
+   */
+  async health(workspaceSlug: string, projectSlug?: string): Promise<HealthReport> {
+    const res = await this.#request<Partial<HealthReport>>("GET", "/health", {
+      query: { workspace: workspaceSlug, project: projectSlug },
+    });
+    return {
+      overdue: res.overdue ?? [],
+      challenged: res.challenged ?? [],
+      consequences: res.consequences ?? [],
+      noEvidence: res.noEvidence ?? [],
+      conflicts: res.conflicts ?? [],
+      staleAgreements: res.staleAgreements ?? [],
+    };
+  }
 
   async search(workspaceSlug: string, q: string): Promise<SearchResult[]> {
     const res = await this.#request<{ results: SearchResult[] }>("GET", "/search", {

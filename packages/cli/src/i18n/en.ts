@@ -207,6 +207,27 @@ export const messages = {
     recorded: (ref: string, predecessorRef: string) => `${ref} supersedes ${predecessorRef}`,
   },
 
+  /**
+   * Section titles of `dex health`. They say the same thing as the app's `/health` page,
+   * in the CLI's own words: this dictionary and the web one are allowed to differ in
+   * wording, never in the vocabulary of the domain.
+   */
+  health: {
+    takesNoArguments: (first: string) =>
+      `\`dex health\` takes no arguments (did you mean \`dex health -p ${first}\`?)`,
+    nothingPending: "Nothing pending.",
+    section: (title: string, count: number) => `${title} (${count})`,
+    overdue: "Workarounds past their review date",
+    challenged: "Challenged, awaiting resolution",
+    // The count is appended in parentheses, so these titles carry none of their own.
+    consequences: "Consequences observed in the last 90 days",
+    noEvidence: "Decided without evidence",
+    staleAgreements: "Agreements not revalidated in six months",
+    conflicts: "Unresolved conflicts",
+    due: "DUE",
+    detail: "DETAIL",
+  },
+
   export: {
     unknownFormat: (value: string) => `--format expects jsonl or markdown, got "${value}"`,
     takesNoArguments: "`dex export` takes no arguments (use --workspace to pick the tenant)",
@@ -262,6 +283,7 @@ Commands
   reaffirm     shortcut for \`event <ref> reaffirmed\`
   link         attach evidence (PR, commit, work item, URL, excerpt)
   supersede    record a decision that supersedes another
+  health       what needs attention: overdue reviews, conflicts, decisions without evidence
   export       export a workspace (jsonl | markdown)
   login        store an API token
   logout       forget the stored token
@@ -393,6 +415,16 @@ Creates the new decision and records that it supersedes the previous one.
 Flags
       --note <text>    note attached to the supersede relation
   plus every \`dex add\` flag (-t, -w, -s, --date, --link, --tag, --with…)`,
+
+      health: `dex health [flags]
+
+What needs attention right now, the same report the app shows on /health: workarounds
+past their review date, challenged decisions still open, consequences observed in the
+last 90 days, decided without evidence, agreements nobody has revalidated in six months,
+and unresolved conflicts. Empty sections are omitted.
+
+Flags
+  -W, --workspace / -p, --project / --json`,
 
       export: `dex export [flags]
 

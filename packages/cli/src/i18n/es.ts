@@ -193,6 +193,24 @@ export const messages: Messages = {
     recorded: (ref: string, predecessorRef: string) => `${ref} reemplaza a ${predecessorRef}`,
   },
 
+  // Los títulos de sección dicen lo mismo que la página /health de la aplicación, con las
+  // palabras del CLI: "apaño", "en cuestión", "en firme", "prueba".
+  health: {
+    takesNoArguments: (first: string) =>
+      `\`dex health\` no admite argumentos (¿querías decir \`dex health -p ${first}\`?)`,
+    nothingPending: "No hay nada pendiente.",
+    section: (title: string, count: number) => `${title} (${count})`,
+    overdue: "Apaños con la revisión vencida",
+    challenged: "En cuestión, sin resolver",
+    // El recuento se añade entre paréntesis, así que los títulos no llevan ninguno.
+    consequences: "Consecuencias observadas en los últimos 90 días",
+    noEvidence: "En firme, sin pruebas",
+    staleAgreements: "Acuerdos sin revalidar en seis meses",
+    conflicts: "Conflictos sin resolver",
+    due: "VENCÍA",
+    detail: "DETALLE",
+  },
+
   export: {
     unknownFormat: (value: string) => `--format espera jsonl o markdown; ha recibido "${value}"`,
     takesNoArguments:
@@ -250,6 +268,7 @@ Comandos
   reaffirm     atajo de \`event <ref> reaffirmed\`
   link         adjuntar pruebas (PR, commit, work item, URL, cita)
   supersede    registrar una decisión que reemplaza a otra
+  health       qué reclama atención: revisiones vencidas, conflictos, decisiones sin pruebas
   export       exportar un espacio de trabajo (jsonl | markdown)
   login        guardar un token de API
   logout       olvidar el token guardado
@@ -384,6 +403,17 @@ Registra la decisión nueva y deja constancia de que reemplaza a la anterior.
 Opciones
       --note <texto>   nota adjunta a la relación de reemplazo
   más todas las opciones de \`dex add\` (-t, -w, -s, --date, --link, --tag, --with…)`,
+
+      health: `dex health [opciones]
+
+Qué reclama atención ahora mismo, el mismo informe que la aplicación muestra en /health:
+apaños con la fecha de revisión vencida, decisiones en cuestión todavía sin resolver,
+consecuencias observadas en los últimos 90 días, decisiones en firme sin ninguna prueba,
+acuerdos que nadie ha revalidado en seis meses y conflictos sin resolver. Las secciones
+vacías no se imprimen.
+
+Opciones
+  -W, --workspace / -p, --project / --json`,
 
       export: `dex export [opciones]
 

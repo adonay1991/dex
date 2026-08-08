@@ -852,6 +852,98 @@ describe("auth and config", () => {
   });
 });
 
+describe("health", () => {
+  const row = (number: number, title: string, extra: Record<string, unknown> = {}) => ({
+    id: `id-${number}`,
+    number,
+    title,
+    status: "decided",
+    decisionType: "architecture",
+    reviewBy: null,
+    ...extra,
+  });
+
+  const REPORT = {
+    overdue: [
+      row(12, "Pass automations to TASK_FINISHED", {
+        decisionType: "workaround",
+        reviewBy: "2026-07-01",
+      }),
+    ],
+    challenged: [row(3, "Restore lead idempotency", { status: "challenged", ageDays: 12 })],
+    consequences: [],
+    noEvidence: [row(7, "Adopt Supabase as the platform")],
+    conflicts: [
+      { a: row(3, "Restore lead idempotency"), b: row(9, "Drop the index"), note: "same table" },
+    ],
+    staleAgreements: [],
+  };
+
+  const EMPTY = {
+    overdue: [],
+    challenged: [],
+    consequences: [],
+    noEvidence: [],
+    conflicts: [],
+    staleAgreements: [],
+  };
+
+  test("one section per non-empty category, in the ls table format", async () => {
+    const result = await runCli(["health", "-W", "atlax"], { handler: () => json(REPORT) });
+
+    expect(result.code).toBe(0);
+    expect(new URL(result.calls[0]?.url as string).pathname).toBe("/api/v1/health");
+    expect(result.out).toContain("Workarounds past their review date (1)");
+    expect(result.out).toContain("DEC-12");
+    expect(result.out).toContain("2026-07-01");
+    expect(result.out).toContain("Challenged, awaiting resolution (1)");
+    expect(result.out).toContain("12d");
+    expect(result.out).toContain("Decided without evidence (1)");
+    expect(result.out).toContain("DEC-3 ⇄ DEC-9");
+    expect(result.out).toContain("same table");
+    // Empty categories are omitted, not printed as a heading with nothing under it.
+    expect(result.out).not.toContain("Consequences observed");
+    expect(result.out).not.toContain("Agreements not revalidated");
+  });
+
+  test("the resolved context scopes the request", async () => {
+    const result = await runCli(["health"], {
+      cwd: await repoWithContext(),
+      handler: () => json(EMPTY),
+    });
+
+    const url = new URL(result.calls[0]?.url as string);
+    expect(url.searchParams.get("workspace")).toBe("atlax");
+    expect(url.searchParams.get("project")).toBe("casara");
+  });
+
+  test("an empty report says so instead of printing nothing", async () => {
+    const result = await runCli(["health", "-W", "atlax"], { handler: () => json(EMPTY) });
+    expect(result.code).toBe(0);
+    expect(result.stdout).toEqual(["Nothing pending."]);
+  });
+
+  test("--json returns the whole report in the envelope", async () => {
+    const result = await runCli(["health", "-W", "atlax", "-p", "casara", "--json"], {
+      handler: () => json(REPORT),
+    });
+
+    const envelope = parseEnvelope(result);
+    expect(envelope.ok).toBe(true);
+    expect(envelope.data.workspace).toBe("atlax");
+    expect(envelope.data.project).toBe("casara");
+    expect(envelope.data.report.overdue).toHaveLength(1);
+    expect(envelope.data.report.conflicts[0].a.number).toBe(3);
+  });
+
+  test("a stray argument is read as a mistyped --project", async () => {
+    const result = await runCli(["health", "casara", "-W", "atlax"]);
+    expect(result.code).toBe(2);
+    expect(result.err).toContain("-p casara");
+    expect(result.calls).toHaveLength(0);
+  });
+});
+
 describe("export", () => {
   test("streams to stdout by default", async () => {
     const result = await runCli(["export", "-W", "atlax"], {
