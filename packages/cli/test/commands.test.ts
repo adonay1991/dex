@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { run } from "../src/index";
@@ -130,6 +130,13 @@ const CREATED = {
 async function repoWithContext(): Promise<string> {
   const dir = await tempDir("dex-repo-");
   await writeFile(join(dir, ".dex.toml"), 'workspace = "atlax"\nproject = "casara"\n');
+  return dir;
+}
+
+/** A git repository that never got a `.dex.toml` — the DEC-4 case. */
+async function repoWithoutContext(): Promise<string> {
+  const dir = await tempDir("dex-bare-repo-");
+  await mkdir(join(dir, ".git"));
   return dir;
 }
 
@@ -391,6 +398,89 @@ describe("failure modes", () => {
     expect(result.err).toContain("--workspace");
     expect(result.err).toContain(".dex.toml");
     expect(result.err).toContain("dex use");
+  });
+});
+
+// DEC-4: inside a repository the config default is a guess, and a guess that writes is
+// how DEC-26 (a decision about dex) ended up filed in atlax/casara for good.
+describe("strict context for the commands that write", () => {
+  /** A config with a default context, the thing strict mode refuses to fall back to. */
+  async function homeWithDefault(): Promise<string> {
+    const home = await tempDir("dex-default-");
+    await runCli(["use", "atlax/casara"], {
+      env: { XDG_CONFIG_HOME: home, DEX_TOKEN: undefined },
+    });
+    return home;
+  }
+
+  test("a write inside a repo with no .dex.toml stops instead of guessing", async () => {
+    const cwd = await repoWithoutContext();
+    const result = await runCli(["add", "Something worth recording"], {
+      cwd,
+      env: { XDG_CONFIG_HOME: await homeWithDefault() },
+    });
+
+    expect(result.code).toBe(2);
+    expect(result.err).toContain(cwd);
+    expect(result.err).toContain(".dex.toml");
+    expect(result.err).toContain("--workspace");
+    expect(result.calls).toHaveLength(0);
+  });
+
+  test("--workspace is the way out the message points at", async () => {
+    const result = await runCli(["add", "Something worth recording", "-W", "personal"], {
+      cwd: await repoWithoutContext(),
+      env: { XDG_CONFIG_HOME: await homeWithDefault() },
+      handler: () => json(CREATED, 201),
+    });
+
+    expect(result.code).toBe(0);
+    expect(result.calls[0]?.body).toMatchObject({ workspaceSlug: "personal" });
+  });
+
+  test("so is committing a .dex.toml", async () => {
+    const dir = await repoWithoutContext();
+    await writeFile(join(dir, ".dex.toml"), 'workspace = "personal"\nproject = "dex"\n');
+    const result = await runCli(["add", "Something worth recording"], {
+      cwd: dir,
+      env: { XDG_CONFIG_HOME: await homeWithDefault() },
+      handler: () => json(CREATED, 201),
+    });
+
+    expect(result.code).toBe(0);
+    expect(result.calls[0]?.body).toMatchObject({ workspaceSlug: "personal", projectSlug: "dex" });
+  });
+
+  test("reading is left lenient on purpose", async () => {
+    const result = await runCli(["ls", "--json"], {
+      cwd: await repoWithoutContext(),
+      env: { XDG_CONFIG_HOME: await homeWithDefault() },
+      handler: () => json({ decisions: [] }),
+    });
+
+    expect(result.code).toBe(0);
+    expect(new URL(result.calls[0]?.url as string).searchParams.get("workspace")).toBe("atlax");
+  });
+
+  test("outside a repository the default stays comfortable", async () => {
+    const result = await runCli(["add", "A loose note from home"], {
+      env: { XDG_CONFIG_HOME: await homeWithDefault() },
+      handler: () => json(CREATED, 201),
+    });
+
+    expect(result.code).toBe(0);
+    expect(result.calls[0]?.body).toMatchObject({ workspaceSlug: "atlax", projectSlug: "casara" });
+  });
+
+  test("a uuid carries its own context and never trips the guard", async () => {
+    const result = await runCli(["consequence", CREATED.decision.id, "duplicates appeared"], {
+      cwd: await repoWithoutContext(),
+      env: { XDG_CONFIG_HOME: await homeWithDefault() },
+      handler: () => json({ event: { id: "e1", seq: 3, eventType: "consequence_observed" } }, 201),
+    });
+
+    expect(result.code).toBe(0);
+    expect(result.calls).toHaveLength(1);
   });
 });
 

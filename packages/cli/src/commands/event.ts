@@ -69,6 +69,7 @@ async function appendEventCommand(
         await resolveWorkspaceContext(ctx, config, {
           workspace: flagString(values, "workspace"),
           project: flagString(values, "project"),
+          strict: true,
         })
       ).workspace;
   const decision = await resolveDecision(ctx.t, client, target, workspace);

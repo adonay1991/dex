@@ -2,7 +2,13 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { findDexToml, parseDexToml, parseUseTarget, resolveContext } from "../src/context";
+import {
+  findDexToml,
+  findRepoRoot,
+  parseDexToml,
+  parseUseTarget,
+  resolveContext,
+} from "../src/context";
 
 const created: string[] = [];
 
@@ -69,6 +75,29 @@ describe("findDexToml", () => {
   test("returns null when no ancestor has one", async () => {
     const root = await tempTree();
     expect(await findDexToml(root)).toBeNull();
+  });
+});
+
+describe("findRepoRoot", () => {
+  test("walks up to the directory holding .git", async () => {
+    const root = await tempTree();
+    const nested = join(root, "packages", "cli", "src");
+    await mkdir(nested, { recursive: true });
+    await mkdir(join(root, ".git"));
+
+    expect(await findRepoRoot(nested)).toBe(root);
+  });
+
+  test("a worktree, where .git is a file and not a directory", async () => {
+    const root = await tempTree();
+    await writeFile(join(root, ".git"), "gitdir: /elsewhere/.git/worktrees/x\n");
+
+    expect(await findRepoRoot(root)).toBe(root);
+  });
+
+  test("returns null outside any repository", async () => {
+    const root = await tempTree();
+    expect(await findRepoRoot(root)).toBeNull();
   });
 });
 

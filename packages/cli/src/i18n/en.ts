@@ -66,6 +66,15 @@ export const messages = {
     noWorkspace:
       "no workspace in context — pass --workspace <slug>, add a .dex.toml to this repo " +
       '(workspace = "…"), or set a default with `dex use <workspace>`',
+    /**
+     * DEC-4, raised by the commands that write. `dex use` is deliberately NOT offered as
+     * a way out here: the default it stores is precisely what this refusal is about, so
+     * naming it would point the reader at the one path that cannot fix this.
+     */
+    noFileInRepo: (repoRoot: string) =>
+      `no .dex.toml in ${repoRoot} — inside a repository dex does not fall back to the ` +
+      "default workspace: pass --workspace <slug> [--project <slug>] for this command, " +
+      'or commit a .dex.toml at the repository root (workspace = "…", project = "…")',
   },
 
   /** Decision refs (decisions.ts). */

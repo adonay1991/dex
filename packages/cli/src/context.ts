@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import type { DexConfig } from "./config";
 
@@ -62,6 +62,30 @@ export async function findDexToml(startDir: string): Promise<DexTomlFile | null>
     try {
       const text = await readFile(path, "utf8");
       return { path, values: parseDexToml(text) };
+    } catch {
+      // keep walking up
+    }
+    const parent = dirname(dir);
+    if (parent === dir) return null;
+    dir = parent;
+  }
+}
+
+export const GIT_ENTRY = ".git";
+
+/**
+ * Walks up from `startDir` looking for the root of a git repository, the way
+ * `findDexToml` looks for the file.
+ *
+ * In a worktree (and in a submodule) `.git` is a FILE pointing at the real directory, so
+ * this asks whether the entry exists and never what kind it is.
+ */
+export async function findRepoRoot(startDir: string): Promise<string | null> {
+  let dir = resolve(startDir);
+  for (;;) {
+    try {
+      await stat(join(dir, GIT_ENTRY));
+      return dir;
     } catch {
       // keep walking up
     }

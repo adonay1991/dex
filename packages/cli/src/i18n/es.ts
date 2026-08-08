@@ -51,6 +51,13 @@ export const messages: Messages = {
     noWorkspace:
       "no hay espacio de trabajo en el contexto — pasa --workspace <slug>, añade un .dex.toml " +
       'a este repositorio (workspace = "…") o fija uno por defecto con `dex use <workspace>`',
+    // `dex use` no se ofrece a propósito: lo que guarda es justo el valor por defecto que
+    // este error se niega a aplicar, y nombrarlo mandaría al lector al único camino que
+    // no arregla nada.
+    noFileInRepo: (repoRoot: string) =>
+      `no hay .dex.toml en ${repoRoot} — dentro de un repositorio dex no recurre al espacio ` +
+      "de trabajo por defecto: pasa --workspace <slug> [--project <slug>] para este comando, " +
+      'o añade un .dex.toml en la raíz del repositorio (workspace = "…", project = "…")',
   },
 
   refs: {
