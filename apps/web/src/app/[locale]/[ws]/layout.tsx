@@ -98,26 +98,37 @@ export default async function WorkspaceLayout({
           </ul>
         </div>
 
-        {(workspaces ?? []).length > 1 ? (
-          <div>
-            <p className="margin-note text-ink-soft mb-1.5 pl-2.5">{shell.nav.workspaces}</p>
-            <ul>
-              {(workspaces ?? []).map((w) => (
-                <li key={w.slug}>
-                  <Link
-                    href={`/${w.slug}`}
-                    prefetch={false}
-                    className={`block truncate border-l-2 border-transparent py-1.5 pr-2 pl-2.5 text-sm transition-colors hover:text-ink ${
-                      w.slug === workspace.slug ? "text-ink" : "text-ink-soft"
-                    }`}
-                  >
-                    {w.name}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
+        {/* Siempre visible, como la sección de proyectos de arriba. Antes se ocultaba con un
+            solo espacio de trabajo, y entonces no había ninguna forma de abrir el segundo:
+            /new solo se alcanzaba escribiendo la dirección a mano, porque la portada
+            redirige a quien ya tiene uno. Una puerta que solo se abre desde fuera no es
+            una puerta. */}
+        <div>
+          <p className="margin-note text-ink-soft mb-1.5 pl-2.5">{shell.nav.workspaces}</p>
+          <ul>
+            {/* Con uno solo, listarlo sería repetir el nombre que ya encabeza la barra. */}
+            {(workspaces ?? []).length > 1
+              ? (workspaces ?? []).map((w) => (
+                  <li key={w.slug}>
+                    <Link
+                      href={`/${w.slug}`}
+                      prefetch={false}
+                      className={`block truncate border-l-2 border-transparent py-1.5 pr-2 pl-2.5 text-sm transition-colors hover:text-ink ${
+                        w.slug === workspace.slug ? "text-ink" : "text-ink-soft"
+                      }`}
+                    >
+                      {w.name}
+                    </Link>
+                  </li>
+                ))
+              : null}
+            <li>
+              <NavLink href="/new">
+                <span className="truncate text-ink-soft">{shell.nav.newWorkspace}</span>
+              </NavLink>
+            </li>
+          </ul>
+        </div>
       </nav>
 
       <div className="mt-auto space-y-0.5 border-t border-paper-line pt-3">

@@ -22,6 +22,7 @@ export const shell: typeof En = {
     noProjects: "Ninguno todavía",
     newProject: "+ Proyecto nuevo",
     workspaces: "Espacios de trabajo",
+    newWorkspace: "+ Espacio de trabajo nuevo",
   },
 
   palette: {
