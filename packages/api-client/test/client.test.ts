@@ -84,6 +84,25 @@ describe("transport", () => {
     expect(detail.relations).toEqual([]);
   });
 
+  test("health passes the scope and fills every missing section", async () => {
+    const { client, calls } = harness(() => json({ overdue: [{ number: 12 }] }));
+    const report = await client.health("atlax", "casara");
+
+    const url = new URL(calls[0]?.url as string);
+    expect(url.pathname).toBe("/api/v1/health");
+    expect(url.searchParams.get("workspace")).toBe("atlax");
+    expect(url.searchParams.get("project")).toBe("casara");
+    expect(report.overdue).toHaveLength(1);
+    expect(report.conflicts).toEqual([]);
+    expect(report.staleAgreements).toEqual([]);
+  });
+
+  test("health without a project asks about the whole workspace", async () => {
+    const { client, calls } = harness(() => json({}));
+    await client.health("atlax");
+    expect(calls[0]?.url).toBe("https://dex.test/api/v1/health?workspace=atlax");
+  });
+
   test("export returns raw text", async () => {
     const { client, calls } = harness(() => new Response('{"ref":"DEC-1"}\n'));
     const payload = await client.exportWorkspace("atlax", "markdown");

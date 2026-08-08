@@ -33,6 +33,7 @@ export async function runSupersede(ctx: Ctx): Promise<number> {
   const context = await resolveWorkspaceContext(ctx, config, {
     workspace: flagString(values, "workspace"),
     project: flagString(values, "project"),
+    strict: true,
   });
 
   const input = buildCreateInput(ctx.t, title, values, context);

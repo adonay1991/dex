@@ -57,6 +57,7 @@ export async function runLink(ctx: Ctx): Promise<number> {
         await resolveWorkspaceContext(ctx, config, {
           workspace: flagString(values, "workspace"),
           project: flagString(values, "project"),
+          strict: true,
         })
       ).workspace;
   const decision = await resolveDecision(ctx.t, client, target, workspace);

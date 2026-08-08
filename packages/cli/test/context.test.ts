@@ -2,7 +2,13 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { findDexToml, parseDexToml, parseUseTarget, resolveContext } from "../src/context";
+import {
+  findDexToml,
+  findRepoRoot,
+  parseDexToml,
+  parseUseTarget,
+  resolveContext,
+} from "../src/context";
 
 const created: string[] = [];
 
@@ -72,6 +78,29 @@ describe("findDexToml", () => {
   });
 });
 
+describe("findRepoRoot", () => {
+  test("walks up to the directory holding .git", async () => {
+    const root = await tempTree();
+    const nested = join(root, "packages", "cli", "src");
+    await mkdir(nested, { recursive: true });
+    await mkdir(join(root, ".git"));
+
+    expect(await findRepoRoot(nested)).toBe(root);
+  });
+
+  test("a worktree, where .git is a file and not a directory", async () => {
+    const root = await tempTree();
+    await writeFile(join(root, ".git"), "gitdir: /elsewhere/.git/worktrees/x\n");
+
+    expect(await findRepoRoot(root)).toBe(root);
+  });
+
+  test("returns null outside any repository", async () => {
+    const root = await tempTree();
+    expect(await findRepoRoot(root)).toBeNull();
+  });
+});
+
 describe("resolveContext", () => {
   test("explicit flags beat everything", () => {
     expect(
@@ -116,6 +145,48 @@ describe("resolveContext", () => {
       resolveContext({
         file: { workspace: "atlax" },
         config: { defaultWorkspace: "atlax", defaultProject: "casara" },
+      }),
+    ).toEqual({ workspace: "atlax", project: "casara" });
+  });
+
+  // DEC-5: `dex ls -W atlax` from the dex repo used to fail with "project not found in
+  // atlax: dex" — the flag was explicit and the file's project was inherited anyway.
+  test("an explicit --workspace drops the project of a file about another one", () => {
+    expect(
+      resolveContext({
+        explicitWorkspace: "atlax",
+        file: { workspace: "personal", project: "dex" },
+        config: {},
+      }),
+    ).toEqual({ workspace: "atlax" });
+  });
+
+  test("the file's project applies when --workspace names that same workspace", () => {
+    expect(
+      resolveContext({
+        explicitWorkspace: "personal",
+        file: { workspace: "personal", project: "dex" },
+        config: {},
+      }),
+    ).toEqual({ workspace: "personal", project: "dex" });
+  });
+
+  test("a file with only a project still applies when nothing contradicts it", () => {
+    expect(
+      resolveContext({
+        file: { project: "dex" },
+        config: { defaultWorkspace: "personal" },
+      }),
+    ).toEqual({ workspace: "personal", project: "dex" });
+  });
+
+  test("--project wins over anything the file says", () => {
+    expect(
+      resolveContext({
+        explicitWorkspace: "atlax",
+        explicitProject: "casara",
+        file: { workspace: "personal", project: "dex" },
+        config: { defaultWorkspace: "personal", defaultProject: "dex" },
       }),
     ).toEqual({ workspace: "atlax", project: "casara" });
   });

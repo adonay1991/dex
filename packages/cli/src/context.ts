@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import type { DexConfig } from "./config";
 
@@ -71,6 +71,30 @@ export async function findDexToml(startDir: string): Promise<DexTomlFile | null>
   }
 }
 
+export const GIT_ENTRY = ".git";
+
+/**
+ * Walks up from `startDir` looking for the root of a git repository, the way
+ * `findDexToml` looks for the file.
+ *
+ * In a worktree (and in a submodule) `.git` is a FILE pointing at the real directory, so
+ * this asks whether the entry exists and never what kind it is.
+ */
+export async function findRepoRoot(startDir: string): Promise<string | null> {
+  let dir = resolve(startDir);
+  for (;;) {
+    try {
+      await stat(join(dir, GIT_ENTRY));
+      return dir;
+    } catch {
+      // keep walking up
+    }
+    const parent = dirname(dir);
+    if (parent === dir) return null;
+    dir = parent;
+  }
+}
+
 export interface ResolveContextInput {
   explicitWorkspace?: string;
   explicitProject?: string;
@@ -86,16 +110,27 @@ export interface WorkspaceContext {
 /**
  * Precedence: explicit flags → `.dex.toml` → config defaults.
  *
- * The default project only applies when the workspace also came from the config (or
- * matches it): pairing a repo's workspace with an unrelated default project would
- * silently target the wrong tenant.
+ * An inherited project only applies when the workspace it belongs to is still the one in
+ * play: pairing a workspace with a project from somewhere else would silently target the
+ * wrong tenant. That holds for both sources — the config default (which was already
+ * guarded) and the file (DEC-5): `dex ls -W atlax` from a repo whose `.dex.toml` says
+ * `project = "dex"` asked for atlax and nothing else, so the file's project is dropped
+ * instead of failing with "project not found in atlax: dex".
+ *
+ * A file that declares only `project` (the parser allows it) still applies when no
+ * `--workspace` contradicts it.
  */
 export function resolveContext(input: ResolveContextInput): WorkspaceContext | null {
   const workspace =
     input.explicitWorkspace ?? input.file?.workspace ?? input.config.defaultWorkspace;
   if (!workspace) return null;
 
-  let project = input.explicitProject ?? input.file?.project;
+  let project = input.explicitProject;
+  if (!project && input.file?.project) {
+    const fileApplies =
+      !input.explicitWorkspace || input.explicitWorkspace === input.file.workspace;
+    if (fileApplies) project = input.file.project;
+  }
   if (!project && workspace === input.config.defaultWorkspace) {
     project = input.config.defaultProject;
   }

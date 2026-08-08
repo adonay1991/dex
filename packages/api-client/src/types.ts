@@ -201,6 +201,39 @@ export interface SearchResult {
   projectSlug?: string | null;
 }
 
+/**
+ * One row of `GET /health`. The shape is declared here, not imported from the app: this
+ * package does not depend on `apps/web` (and must not — the app pulls in React and
+ * server-only modules). Same rule as every other response in this file.
+ */
+export interface HealthRow {
+  id: string;
+  number: number;
+  title: string;
+  status: DecisionStatus;
+  decisionType: DecisionType;
+  reviewBy: string | null;
+  /** Why the row is here, when the section has something to say (a consequence body). */
+  detail?: string;
+  /** Days since the event that put the row here; absent when there is none. */
+  ageDays?: number;
+}
+
+export interface HealthConflict {
+  a: HealthRow;
+  b: HealthRow;
+  note: string | null;
+}
+
+export interface HealthReport {
+  overdue: HealthRow[];
+  challenged: HealthRow[];
+  consequences: HealthRow[];
+  noEvidence: HealthRow[];
+  conflicts: HealthConflict[];
+  staleAgreements: HealthRow[];
+}
+
 export type ExportFormat = "jsonl" | "markdown";
 
 export interface MutationOptions {

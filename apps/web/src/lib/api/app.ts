@@ -4,6 +4,7 @@ import type { ApiEnv } from "./context";
 import { apiError } from "./errors";
 import { decisionRoutes } from "./routes/decisions";
 import { exportRoutes } from "./routes/export";
+import { healthRoutes } from "./routes/health";
 import { meRoutes } from "./routes/me";
 import { searchRoutes } from "./routes/search";
 
@@ -23,6 +24,7 @@ api.use("*", authenticate);
 api.route("/", meRoutes);
 api.route("/", decisionRoutes);
 api.route("/", searchRoutes);
+api.route("/", healthRoutes);
 api.route("/", exportRoutes);
 
 api.notFound((c) => apiError("not_found", `no such endpoint: ${c.req.method} ${c.req.path}`));

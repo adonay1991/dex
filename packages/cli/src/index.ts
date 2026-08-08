@@ -6,6 +6,7 @@ import { ADD_FLAG_TOKENS, runAdd } from "./commands/add";
 import { runLogin, runLogout, runUse, runWhoami } from "./commands/auth";
 import { runConsequence, runEvent, runReaffirm } from "./commands/event";
 import { runExport } from "./commands/export";
+import { runHealth } from "./commands/health";
 import { runId } from "./commands/id";
 import { runLink } from "./commands/link";
 import { runLs } from "./commands/ls";
@@ -34,6 +35,7 @@ const COMMANDS: Record<string, CommandRunner> = {
   reaffirm: runReaffirm,
   link: runLink,
   supersede: runSupersede,
+  health: runHealth,
   export: runExport,
   login: runLogin,
   logout: runLogout,
