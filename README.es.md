@@ -23,8 +23,8 @@ seguridad y todo lo que exige credenciales. Versión en castellano:
 apps/web            → panel Next.js + la /api/v1 con la que habla el CLI
 packages/core       → @dex/core — el contrato hecho código: enums, máquina de estados, ids,
                       tokens, parseo de evidencia, schemas Zod (fuente única de verdad)
-packages/cli        → CLI dex — registrar, listar, buscar, enlazar, reemplazar, ver el estado
-                      (health) y exportar (`dex --help`)
+packages/cli        → CLI dex — registrar, listar, buscar, enlazar, reemplazar, atar a una
+                      unidad de trabajo, ver el estado (health) y exportar (`dex --help`)
 packages/api-client → cliente tipado de /api/v1
 supabase/           → configuración, migraciones SQL, suites de RLS y de dominio
 scripts/            → utilidades del stack local (entorno, semilla, suites SQL) e importadores

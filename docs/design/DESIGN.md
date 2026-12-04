@@ -88,6 +88,7 @@ Cualquier implementación se corrige contra esto.
 | Dedupe v1 | `pg_trgm` + solape de evidencia (mismo PR/commit/work item) + comparación intra-lote léxica; pgvector en fase 2 con criterio: corpus > ~500 decisiones+eventos Y fallos de recall reproducibles |
 | Búsqueda | FTS config `simple` + trigram (statements en inglés, queries en castellano) + fixture de recall en CI con los 3 casos |
 | Participantes | rol default `consulted` (nunca `decider` por defecto); contrapartes externas como entidad `external_party` (find-or-create) |
+| Unidad de trabajo *(2026-12-04, propuesta C7)* | `work_unit_kind` = `azure_devops` (número de work item) \| `slug` (slug de la unidad de trabajo del harness, kebab-case ≤ 100); el tipo es del **proyecto** (`project.work_unit_kind`, elegido al crearlo) y se copia en la decisión al fijar la referencia; obligatoria **al aceptar** (`decided` o `challenged`) y para seguir viva una vez puesta; descartar, sustituir o fusionar un borrador sin ella sigue permitido |
 
 ## 4. Modelo de dominio
 
@@ -128,7 +129,16 @@ Principios y correcciones de la crítica ya incorporadas:
    predecesoras; la UI resuelve el banner caminando la cadena hasta la última no-terminal ("successor
    was reverted — no current decision" si acaba en reverted); `reinstates` para "C restaura lo que
    decía A"; `supersedes` hacia terminales permitido sin re-emitir transición (documenta linaje).
-7. **Mínimo obligatorio = título** (+ proyecto inferido). Todo lo demás es curaduría posterior.
+7. **Mínimo obligatorio = título** (+ proyecto inferido) **para un borrador; para aceptarlo, además,
+   su unidad de trabajo** *(enmendado 2026-12-04, propuesta C7)*: el work item de ADO en un
+   proyecto `azure_devops`, el slug del trabajo en uno `slug`. Lo impone Postgres
+   (`guard_decision_work_unit`) al aceptar (`decided` o `challenged`) o al quitar la
+   referencia de una decisión viva; descartar (`reverted`), sustituir o fusionar un borrador
+   sin unidad no acepta nada y no la pide. La API y el panel lo comprueban antes de escribir
+   para no dejar un borrador huérfano. Quién comprobó que la referencia existe se guarda en
+   `work_unit_verified_by` (`agent:<token>` o `user:<uuid>`): lo deriva el trigger del
+   llamante (el nombre del token viaja como claim del JWT), nunca se toma del cliente, y se
+   borra cuando cambia la referencia. Todo lo demás es curaduría posterior.
    Recortes v1 anti-sobre-ingeniería: `drivers`/`tradeoffs` arrays fusionados en `context`/`rationale`
    markdown; sin `position` en alternativas; `decided_at` solo escribible por la función de
    recompute; `expected_outcome`/`confidence`/`non_goals` explícitamente descartados de v1.
@@ -167,6 +177,15 @@ Implicaciones de diseño:
   `consequence`, `reaffirm`), `link` (auto-detección: PR#, SHA, AB#, URL, meeting:, --excerpt),
   `relate`, `supersede` (3 escrituras, 1 comando), `retro` (fase 2), `export`, `login/token/use`.
 - Contexto cero-fricción: `.dex.toml` commiteado en cada repo → `dex "..."` sin `-p`.
+- Unidad de trabajo *(2026-12-04)*: `dex add --unit <ref>` (`284996`, `AB#284996`, la URL del
+  work item o un slug) y `--unit-verified`; sin `--unit`, el CLI envía la rama actual (leída de
+  los ficheros de git, también en un worktree) y el servidor la deduce con el tipo del proyecto
+  (`feat/284996-login` → `284996`; `feat/login-rate-limit` → `login-rate-limit`). Solo valen
+  ramas `<tipo>/<slug>` de un nivel con `feat|fix|chore|docs|refactor|test|perf`: `main`,
+  `release/…` o `dependabot/…` no dan nada. `dex add` imprime la unidad que quedó y de dónde
+  salió, o avisa de que no hay. `dex unit DEC-n <ref>` la fija o corrige; con token de agente,
+  solo en borradores.
+  El tipo no va en `.dex.toml`: vive solo en el proyecto, que es lo que valida el servidor.
 - Contrato programático: `--json` con `schema_version`, exit codes estables (0/1/2/3/4 + código
   propio para "duplicado detectado"), `--no-input` sin TTY, `Idempotency-Key` en toda mutación.
 - Mutaciones compuestas contra funciones SQL vía RPC (transacción real) — nunca multi-request.
@@ -443,6 +462,18 @@ dark mode por tokens semánticos con variantes `dark:` explícitas en badges (go
       log del job antes de declararlo — el seed crea el usuario, las cuatro suites SQL
       pasan y `test:embeds` ejecuta 7 pruebas contra PostgREST, que es lo contrario de un
       salto silencioso.
+- [x] **Unidad de trabajo obligatoria** (2026-12-04, propuesta C7): migración
+      `20261204100000_work_unit.sql` (enum, `project.work_unit_kind`, columnas en `decision`,
+      trigger `guard_decision_work_unit` y permisos por columna), `@dex/core/work-unit`
+      (normalización y deducción por rama, mismas formas que el SQL), API (`workUnit`/`branch`/
+      `workUnitVerified` en el alta, `PUT /decisions/:id/work-unit`), CLI (`--unit`,
+      `--unit-verified`, rama automática, `dex unit`, línea en `dex show`) y panel (campo en el
+      alta rápida y en la corrección del registro, columna en la ficha, triaje que solo
+      promociona borradores con unidad y selector del tipo al crear un proyecto). Las semillas
+      usan su clave como slug: los work items reales de esos casos no están a mano e inventar
+      números pasaría por reales. Pruebas: bloque nuevo en `domain_behavior_test.sql`,
+      `work-unit.test.ts` en core, ocho casos del CLI y `work-unit.db.test.ts`, que recorre la
+      API contra la base sembrada (script `test:api-db`, también en el job `db` del CI).
 - [ ] **Los 6 hallazgos de seguridad de casara aplazados el 09-07** siguen sin revisar: su
       condición de revisión venció y por eso Salud abre con 3 deudas vencidas. Es
       contenido, no código.
