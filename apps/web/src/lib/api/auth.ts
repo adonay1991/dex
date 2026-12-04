@@ -40,6 +40,9 @@ async function mintJwt(row: TokenRow): Promise<string> {
     aud: "authenticated",
     scopes: row.scopes,
     token_kind: row.kind,
+    // Read by guard_decision_work_unit: "who checked this unit of work" is derived from the
+    // caller in the database, so the name an agent signs with has to travel in the JWT.
+    token_name: row.name,
   };
   // Read by api_workspace_allowed() in RLS: an agent token cannot escape its workspace
   // even if a handler forgets to filter.

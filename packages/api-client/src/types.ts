@@ -9,6 +9,7 @@ import type {
   TokenKind,
   TokenScope,
   WorkspaceRole,
+  WorkUnitKind,
 } from "@dex/core";
 
 // Wire types of /api/v1. Fields the contract guarantees are required; everything the
@@ -38,6 +39,8 @@ export interface ProjectSummary {
   id: string;
   slug: string;
   name: string;
+  /** What identifies a unit of work in this project. Absent from servers before C7. */
+  workUnitKind?: WorkUnitKind;
 }
 
 export interface ParticipantInput {
@@ -62,6 +65,36 @@ export interface CreateDecisionInput {
   participants?: ParticipantInput[];
   /** Raw evidence refs (PR#, SHA, AB#, URL…), parsed server-side. */
   links?: string[];
+  /** Unit of work as typed (`284996`, `AB#284996`, `login-rate-limit`). */
+  workUnit?: string;
+  /** Current git branch; the server infers the unit of work from it when none is typed. */
+  branch?: string;
+  /** The caller checked that the unit of work exists. */
+  workUnitVerified?: boolean;
+}
+
+export interface WorkUnitRecord {
+  kind: WorkUnitKind;
+  ref: string;
+  /** `agent:<name>` or `user:<uuid>`; null when nobody checked the reference. */
+  verifiedBy: string | null;
+}
+
+export interface SetWorkUnitInput {
+  workUnit: string;
+  workUnitVerified?: boolean;
+}
+
+export interface SetWorkUnitResult {
+  /** Read back from the stored row: the database decides the kind and who verified it. */
+  workUnit: { kind: WorkUnitKind; ref: string; verified: boolean; verifiedBy?: string | null };
+}
+
+/** How the unit of work of a new decision was obtained. */
+export interface CreatedWorkUnit {
+  kind: WorkUnitKind;
+  ref: string;
+  source: "typed" | "branch";
 }
 
 export interface CreatedDecision {
@@ -71,6 +104,8 @@ export interface CreatedDecision {
   url: string;
   status: DecisionStatus;
   title: string;
+  /** Null when the decision was recorded without one (it stays a draft until it gets one). */
+  workUnit?: CreatedWorkUnit | null;
 }
 
 export interface DecisionListItem {
@@ -112,6 +147,7 @@ export interface DecisionRecord {
   createdAt?: string;
   updatedAt?: string;
   mergedIntoRef?: string | null;
+  workUnit?: WorkUnitRecord | null;
 }
 
 export interface DecisionEventRecord {

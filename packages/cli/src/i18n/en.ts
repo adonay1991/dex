@@ -133,6 +133,12 @@ export const messages = {
     duplicateAdviceShort: "Use --force to create anyway.",
     created: (ref: string, status: string, scope: string) =>
       `Created ${ref} · ${status} · ${scope}`,
+    workUnitTyped: (ref: string) => `unit of work: ${ref} (as typed)`,
+    workUnitFromBranch: (ref: string, branch: string) =>
+      `unit of work: ${ref} (from branch ${branch}; pass --unit to change it)`,
+    noWorkUnit: (ref: string) =>
+      `no unit of work: it stays a draft until \`dex unit ${ref} <unit>\``,
+    unitVerifiedNeedsUnit: "--unit-verified needs --unit: say which unit of work you checked",
   },
 
   ls: {
@@ -157,6 +163,15 @@ export const messages = {
     relations: (count: number) => `Relations (${count})`,
     timeline: (count: number) => `Timeline (${count})`,
     retracted: " (retracted)",
+    workUnit: (ref: string, verified: boolean) =>
+      `unit of work: ${ref}${verified ? " (verified)" : " (not verified)"}`,
+  },
+
+  unit: {
+    missingArguments: "missing arguments — dex unit DEC-42 <unit of work>",
+    extraArguments: (extra: string) => `unexpected extra arguments (${extra})`,
+    set: (ref: string, unit: string, verified: boolean) =>
+      `${ref} is tied to ${unit}${verified ? " (verified)" : ""}`,
   },
 
   id: {
@@ -283,6 +298,7 @@ Commands
   reaffirm     shortcut for \`event <ref> reaffirmed\`
   link         attach evidence (PR, commit, work item, URL, excerpt)
   supersede    record a decision that supersedes another
+  unit         tie a decision to its unit of work (ticket or slug)
   health       what needs attention: overdue reviews, conflicts, decisions without evidence
   export       export a workspace (jsonl | markdown)
   login        store an API token
@@ -313,7 +329,8 @@ Exit codes
     topics: {
       add: `dex add "<title>" [flags]   (the \`add\` word is optional)
 
-Records a decision. Only the title is mandatory; everything else is later curation.
+Records a decision. A draft only needs its title; a decided one also needs its unit of
+work — the Azure DevOps work item or the slug of the work, depending on the project.
 
 Flags
   -t, --type <type>        ${DECISION_TYPES.join(" | ")}
@@ -328,9 +345,13 @@ Flags
       --with <name>        participant, recorded as \`consulted\` (repeatable)
       --force              create even if a similar decision exists
       --idempotency-key K  override the generated Idempotency-Key
+  -u, --unit <ref>         unit of work: 284996, AB#284996 or a slug (login-rate-limit)
+      --unit-verified      you checked that the unit of work exists
   -W, --workspace / -p, --project / --json
 
 Notes
+  Without --unit, the unit of work is inferred from the current git branch when it
+  follows <type>/<slug> (feat/284996-login → 284996 in an Azure DevOps project).
   A 409 duplicate exits 5 and prints the existing ref — append an event instead.
   Agent tokens (dexw_) always create drafts, whatever --status says.`,
 
@@ -450,6 +471,17 @@ Shows the identity behind the current token, its scopes and its workspaces.`,
       use: `dex use <workspace>[/<project>]
 
 Stores the default context used when no flag and no .dex.toml apply.`,
+
+      unit: `dex unit <ref> <unit of work> [flags]
+
+Ties a decision to its unit of work, or corrects it. A draft needs one before it can be
+accepted. The project decides the kind: an Azure DevOps work item (284996, AB#284996, the
+work item URL) or the slug of the work (login-rate-limit). Agent tokens may use it: it
+does not promote the draft.
+
+Flags
+      --verified       you checked that the unit of work exists
+  -W, --workspace / --json`,
 
       help: `dex help [command]`,
     },

@@ -1,4 +1,4 @@
-import { parseDecisionRef } from "@dex/core";
+import { parseDecisionRef, type WorkUnitKind } from "@dex/core";
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 
 // Lookups shared by the handlers. Every one of them goes through the bridged client,
@@ -21,6 +21,7 @@ export interface ProjectRow {
   id: string;
   slug: string;
   name: string;
+  work_unit_kind: WorkUnitKind;
 }
 
 export interface DecisionRow {
@@ -42,10 +43,13 @@ export interface DecisionRow {
   created_by: string;
   created_at: string;
   updated_at: string;
+  work_unit_kind: WorkUnitKind | null;
+  work_unit_ref: string | null;
+  work_unit_verified_by: string | null;
 }
 
 export const DECISION_COLUMNS =
-  "id, workspace_id, project_id, number, title, statement, context, decision_type, tags, review_by, status, status_changed_at, decided_at, merged_into_id, captured_via, created_by, created_at, updated_at";
+  "id, workspace_id, project_id, number, title, statement, context, decision_type, tags, review_by, status, status_changed_at, decided_at, merged_into_id, captured_via, created_by, created_at, updated_at, work_unit_kind, work_unit_ref, work_unit_verified_by";
 
 export async function findWorkspace(
   client: SupabaseClient,
@@ -65,7 +69,7 @@ export async function listProjects(
 ): Promise<ProjectRow[]> {
   const { data } = await client
     .from("project")
-    .select("id, slug, name")
+    .select("id, slug, name, work_unit_kind")
     .eq("workspace_id", workspaceId)
     .is("archived_at", null)
     .order("created_at");

@@ -10,9 +10,19 @@ declare module "bun:test" {
     toContain(expected: unknown): void;
     toBeLessThan(expected: number): void;
     toBeGreaterThan(expected: number): void;
+    toBeNull(): void;
+    toStartWith(expected: string): void;
   }
 
-  export function describe(label: string, body: () => void): void;
+  interface Describe {
+    (label: string, body: () => void): void;
+    skipIf(condition: boolean): (label: string, body: () => void) => void;
+  }
+
+  export const describe: Describe;
   export function test(label: string, body: () => void | Promise<void>): void;
   export function expect(value: unknown): Matchers;
+  export function beforeAll(body: () => void | Promise<void>): void;
+  export function afterAll(body: () => void | Promise<void>): void;
+  export const mock: { module(specifier: string, factory: () => unknown): void };
 }

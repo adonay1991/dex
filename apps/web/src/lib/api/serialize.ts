@@ -70,6 +70,9 @@ export function serializeDecision(
     createdBy: row.created_by,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    workUnit: row.work_unit_ref
+      ? { kind: row.work_unit_kind, ref: row.work_unit_ref, verifiedBy: row.work_unit_verified_by }
+      : null,
   };
 }
 

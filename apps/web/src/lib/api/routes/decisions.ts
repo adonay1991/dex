@@ -2,10 +2,15 @@ import {
   DECISION_STATUSES,
   DECISION_TYPES,
   decisionCreateInputSchema,
+  describeWorkUnitKind,
   eventAppendInputSchema,
   formatDecisionRef,
+  normalizeWorkUnit,
   type ParsedEvidenceRef,
   parseEvidenceRef,
+  type WorkUnitKind,
+  workUnitFromBranch,
+  workUnitUpdateInputSchema,
 } from "@dex/core";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { Hono } from "hono";
@@ -86,6 +91,37 @@ function parseLinks(links: string[]): { parsed: ParsedEvidenceRef[] } | { badRef
   }
   return { parsed };
 }
+
+/**
+ * Resolve the unit of work of a write against the project's kind: what the caller typed
+ * wins; otherwise the branch it is on, if that branch follows the harness convention.
+ * A value that was typed and does not fit is an error, never silently dropped — dropping
+ * it would leave the decision tied to nothing while the caller believes otherwise.
+ */
+function resolveWorkUnit(
+  kind: WorkUnitKind,
+  typed: string | undefined,
+  branch: string | undefined,
+): { ref: string | null; source: "typed" | "branch" | null } | { error: string } {
+  if (typed !== undefined) {
+    const ref = normalizeWorkUnit(kind, typed);
+    if (!ref) {
+      return {
+        error: `"${typed}" is not a unit of work for this project: expected ${describeWorkUnitKind(kind)}`,
+      };
+    }
+    return { ref, source: "typed" };
+  }
+  const fromBranch = branch ? workUnitFromBranch(kind, branch) : null;
+  return { ref: fromBranch, source: fromBranch ? "branch" : null };
+}
+
+/**
+ * What the API writes in work_unit_verified_by to say "the caller checked it". The database
+ * replaces it with who the caller is (guard_decision_work_unit), so no request can claim to
+ * be someone else — the API included.
+ */
+const VERIFIED_BY_CALLER = "self";
 
 async function projectSlugOf(
   client: SupabaseClient,
@@ -213,6 +249,22 @@ decisionRoutes.post("/decisions", requireScope(...WRITE_SCOPES), async (c) => {
   // promotion to `decided` stays a human gesture in the triage queue.
   const initialStatus = isAgent ? "draft" : input.initialStatus;
 
+  // Every accepted decision carries its unit of work (proposal 2026-12-03, C7). The
+  // database enforces it too, but only once the decision row exists — checking here keeps a
+  // refused acceptance from leaving an orphan draft behind.
+  const unit = resolveWorkUnit(project.work_unit_kind, input.workUnit, input.branch);
+  if ("error" in unit) return apiError("validation_error", unit.error);
+  // A claim about a reference that is not there would be dropped in silence.
+  if (input.workUnitVerified && !unit.ref) {
+    return apiError("validation_error", "workUnitVerified needs a unit of work");
+  }
+  if (initialStatus === "decided" && !unit.ref) {
+    return apiError(
+      "validation_error",
+      `an accepted decision needs a unit of work: pass ${describeWorkUnitKind(project.work_unit_kind)}, or record it as a draft`,
+    );
+  }
+
   const { data: created, error: createError } = await client
     .from("decision")
     .insert({
@@ -225,6 +277,8 @@ decisionRoutes.post("/decisions", requireScope(...WRITE_SCOPES), async (c) => {
       tags: input.tags,
       review_by: input.reviewBy ?? null,
       captured_via: isAgent ? "api" : "cli",
+      work_unit_ref: unit.ref,
+      work_unit_verified_by: unit.ref && input.workUnitVerified ? VERIFIED_BY_CALLER : null,
     })
     .select("id, number, title, status")
     .single();
@@ -326,6 +380,11 @@ decisionRoutes.post("/decisions", requireScope(...WRITE_SCOPES), async (c) => {
         url: decisionUrl(workspace.slug, decision.number),
         status: (projected as { status: string } | null)?.status ?? decision.status,
         title: decision.title,
+        // What the decision ended up tied to, and how: the CLI prints it, because a unit
+        // inferred from the branch is a guess the person should see.
+        workUnit: unit.ref
+          ? { kind: project.work_unit_kind, ref: unit.ref, source: unit.source }
+          : null,
       },
     },
     { status: 201 },
@@ -610,6 +669,73 @@ decisionRoutes.post("/decisions/:id/evidence", requireScope(...WRITE_SCOPES), as
   if (error) return postgrestError(error);
 
   return Response.json({ evidence: created }, { status: 201 });
+});
+
+// ------------------------------------------------- PUT /decisions/:id/work-unit
+
+// Set or correct the unit of work. Agent tokens may do it on a DRAFT: tying a capture to the
+// work it came from is curation, not promotion — the draft still waits in triage for a human.
+// Re-pointing a decision a human already accepted is not theirs to do.
+decisionRoutes.put("/decisions/:id/work-unit", requireScope(...WRITE_SCOPES), async (c) => {
+  const client = c.get("client");
+  const isAgent = c.get("tokenKind") === "agent";
+  const id = c.req.param("id");
+
+  let body: unknown;
+  try {
+    body = await c.req.json();
+  } catch {
+    return apiError("validation_error", "body must be valid JSON");
+  }
+  const parsed = workUnitUpdateInputSchema.safeParse(body);
+  if (!parsed.success) return apiError("validation_error", firstIssue(parsed.error));
+
+  const resolved = await resolveDecision(client, id, c.req.query("workspace"));
+  if (!resolved) return apiError("not_found", `decision not found: ${id}`);
+  const { decision, workspace } = resolved;
+  if (isAgent && decision.status !== "draft") {
+    return apiError("insufficient_scope", "agent tokens can only set the unit of work of a draft");
+  }
+
+  const projects = await listProjects(client, workspace.id);
+  const project = projects.find((p) => p.id === decision.project_id);
+  if (!project) return apiError("not_found", "the decision's project is archived or not visible");
+
+  const unit = resolveWorkUnit(project.work_unit_kind, parsed.data.workUnit, undefined);
+  if ("error" in unit) return apiError("validation_error", unit.error);
+
+  const { data: saved, error } = await client
+    .from("decision")
+    .update({
+      work_unit_ref: unit.ref,
+      work_unit_verified_by: parsed.data.workUnitVerified ? VERIFIED_BY_CALLER : null,
+    })
+    .eq("id", decision.id)
+    .select("id, work_unit_kind, work_unit_ref, work_unit_verified_by");
+  if (error) return postgrestError(error);
+  // RLS answers a write it filters out with zero rows, not an error: saying 200 then would
+  // report a change that never happened.
+  const row = (
+    saved as
+      | {
+          id: string;
+          work_unit_kind: WorkUnitKind;
+          work_unit_ref: string;
+          work_unit_verified_by: string | null;
+        }[]
+      | null
+  )?.[0];
+  if (!row) return apiError("not_found", `decision not found or not writable: ${id}`);
+
+  // Read back from the row: the database snapshots the kind and decides who verified it.
+  return Response.json({
+    workUnit: {
+      kind: row.work_unit_kind,
+      ref: row.work_unit_ref,
+      verified: row.work_unit_verified_by !== null,
+      verifiedBy: row.work_unit_verified_by,
+    },
+  });
 });
 
 // -------------------------------------------------- POST /decisions/:id/supersede

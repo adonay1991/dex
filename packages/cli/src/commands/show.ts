@@ -79,6 +79,9 @@ export async function runShow(ctx: Ctx): Promise<number> {
   }
 
   const meta: string[] = [];
+  if (decision.workUnit) {
+    meta.push(ctx.t.show.workUnit(decision.workUnit.ref, decision.workUnit.verifiedBy !== null));
+  }
   if (decision.reviewBy) meta.push(ctx.t.show.reviewBy(decision.reviewBy));
   if (decision.tags && decision.tags.length > 0) {
     meta.push(ctx.t.show.tags(decision.tags.join(", ")));

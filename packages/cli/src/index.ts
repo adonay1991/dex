@@ -14,6 +14,7 @@ import { runOpen } from "./commands/open";
 import { runSearch } from "./commands/search";
 import { runShow } from "./commands/show";
 import { runSupersede } from "./commands/supersede";
+import { runUnit } from "./commands/unit";
 import { type Ctx, createCtx } from "./ctx";
 import { EXIT, type ExitCode, toCliError } from "./errors";
 import { commandHelp, emitHelp } from "./help";
@@ -35,6 +36,7 @@ const COMMANDS: Record<string, CommandRunner> = {
   reaffirm: runReaffirm,
   link: runLink,
   supersede: runSupersede,
+  unit: runUnit,
   health: runHealth,
   export: runExport,
   login: runLogin,

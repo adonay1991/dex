@@ -7,7 +7,7 @@ import { CliError, EXIT, usageError } from "../errors";
 import { parseCommandArgs } from "../flags";
 import { emitHelp } from "../help";
 import { emitJsonOk, paintStatus } from "../output";
-import { ADD_FLAGS, buildCreateInput, createDecision } from "./add";
+import { ADD_FLAGS, buildCreateInput, createDecision, withBranch, workUnitLine } from "./add";
 
 export const SUPERSEDE_FLAGS = {
   ...ADD_FLAGS,
@@ -36,7 +36,7 @@ export async function runSupersede(ctx: Ctx): Promise<number> {
     strict: true,
   });
 
-  const input = buildCreateInput(ctx.t, title, values, context);
+  const input = await withBranch(ctx, buildCreateInput(ctx.t, title, values, context));
   const decision = await createDecision(ctx.t, client, input, {
     force: flagBool(values, "force"),
     idempotencyKey: flagString(values, "idempotency-key"),
@@ -65,6 +65,7 @@ export async function runSupersede(ctx: Ctx): Promise<number> {
         status: decision.status,
         title: decision.title,
         url,
+        workUnit: decision.workUnit ?? null,
       },
       supersedes: predecessorRef,
       workspace: context.workspace,
@@ -76,6 +77,7 @@ export async function runSupersede(ctx: Ctx): Promise<number> {
   const scope = context.project ?? context.workspace;
   ctx.out(ctx.t.add.created(decision.ref, paintStatus(ctx.color, decision.status), scope));
   ctx.out(url);
+  ctx.out(workUnitLine(ctx.t, decision, input));
   ctx.out(ctx.t.supersede.recorded(decision.ref, predecessorRef));
   return EXIT.OK;
 }

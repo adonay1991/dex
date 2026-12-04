@@ -14,9 +14,9 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run lint
       - run: bun run typecheck
-      # Everything that does not need a database — 13 files, a couple of hundred
-      # milliseconds. The one suite that does (the PostgREST embed guard) runs in the `db`
-      # job below, where there is a database to run it against.
+      # Everything that does not need a database, in a couple of hundred milliseconds. The
+      # suites that do (the PostgREST embed guard and the *.db.test.ts API tests) run in the
+      # `db` job below, where there is a database to run them against.
       - run: bun run test:unit
       # `use server` exports that are not async functions pass lint+typecheck and only
       # break at build — without this step the first place that shows up is production.
@@ -54,3 +54,5 @@ jobs:
       # DEX_REQUIRE_DB (set by the script) turns "stack unreachable" from a skip into a
       # failure. Here the database is part of the job, so a skip would be a lie.
       - run: bun run test:embeds
+      # The API against the seeded stack (*.db.test.ts): same rule, a skip here is a lie.
+      - run: bun run test:api-db
