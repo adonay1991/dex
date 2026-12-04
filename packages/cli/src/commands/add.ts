@@ -3,7 +3,7 @@ import { DexDuplicateError } from "@dex/api-client";
 import { DEFAULT_PARTICIPANT_ROLE, type ParticipantRole } from "@dex/core";
 import { type FlagDefs, type FlagValues, flagBool, flagList, flagString } from "../args";
 import { newIdempotencyKey, openSession, resolveWorkspaceContext } from "../client";
-import type { WorkspaceContext } from "../context";
+import { currentBranch, type WorkspaceContext } from "../context";
 import type { Ctx } from "../ctx";
 import { decisionUrl } from "../decisions";
 import { DuplicateCliError, EXIT, usageError } from "../errors";
@@ -36,6 +36,8 @@ export const ADD_FLAGS = {
   with: { type: "string", multiple: true },
   force: { type: "boolean" },
   "idempotency-key": { type: "string" },
+  unit: { type: "string", alias: "u" },
+  "unit-verified": { type: "boolean" },
 } as const satisfies FlagDefs;
 
 /** Names (and aliases) that mark an invocation as `add` even without the command word. */
@@ -103,7 +105,43 @@ export function buildCreateInput(
   if (tags.length > 0) input.tags = tags;
   if (participants.length > 0) input.participants = participants;
   if (links.length > 0) input.links = links;
+  const unit = flagString(values, "unit");
+  if (unit) input.workUnit = unit;
+  if (flagBool(values, "unit-verified")) {
+    if (!unit) throw usageError(t.add.unitVerifiedNeedsUnit);
+    input.workUnitVerified = true;
+  }
   return input;
+}
+
+/**
+ * Without --unit, send the branch the command runs on: the server infers the unit of work
+ * from it with the project's kind (`feat/284996-…` → 284996, `feat/login-rate-limit` →
+ * login-rate-limit). The CLI does not infer itself — it does not know the project's kind.
+ */
+export async function withBranch(
+  ctx: Ctx,
+  input: CreateDecisionInput,
+): Promise<CreateDecisionInput> {
+  if (input.workUnit) return input;
+  const branch = await currentBranch(ctx.cwd);
+  return branch ? { ...input, branch } : input;
+}
+
+/**
+ * The line that says what the new decision is tied to. A unit inferred from the branch is a
+ * guess the person should see; no unit at all means the decision cannot be accepted yet.
+ */
+export function workUnitLine(
+  t: Messages,
+  decision: CreatedDecision,
+  input: CreateDecisionInput,
+): string {
+  const unit = decision.workUnit;
+  if (!unit) return t.add.noWorkUnit(decision.ref);
+  return unit.source === "branch" && input.branch
+    ? t.add.workUnitFromBranch(unit.ref, input.branch)
+    : t.add.workUnitTyped(unit.ref);
 }
 
 /**
@@ -154,7 +192,7 @@ export async function runAdd(ctx: Ctx): Promise<number> {
     strict: true,
   });
 
-  const input = buildCreateInput(ctx.t, title, values, context);
+  const input = await withBranch(ctx, buildCreateInput(ctx.t, title, values, context));
   const decision = await createDecision(ctx.t, client, input, {
     force: flagBool(values, "force"),
     idempotencyKey: flagString(values, "idempotency-key"),
@@ -171,6 +209,7 @@ export async function runAdd(ctx: Ctx): Promise<number> {
       url,
       workspace: context.workspace,
       project: context.project ?? null,
+      workUnit: decision.workUnit ?? null,
     });
     return EXIT.OK;
   }
@@ -178,5 +217,6 @@ export async function runAdd(ctx: Ctx): Promise<number> {
   const scope = context.project ?? context.workspace;
   ctx.out(ctx.t.add.created(decision.ref, paintStatus(ctx.color, decision.status), scope));
   ctx.out(url);
+  ctx.out(workUnitLine(ctx.t, decision, input));
   return EXIT.OK;
 }

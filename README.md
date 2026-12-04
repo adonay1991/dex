@@ -20,8 +20,8 @@ everything that needs credentials.
 apps/web            → Next.js dashboard + the /api/v1 the CLI talks to
 packages/core       → @dex/core — the contract as code: enums, state machine, ids,
                       tokens, evidence parsing, shared Zod schemas (single source of truth)
-packages/cli        → dex CLI — record, list, search, link, supersede, health, export
-                      (`dex --help`)
+packages/cli        → dex CLI — record, list, search, link, supersede, tie to a unit of
+                      work, health, export (`dex --help`)
 packages/api-client → typed client for /api/v1
 supabase/           → config, SQL migrations, RLS and domain test suites
 scripts/            → local stack helpers (env, seed, SQL suites) and importers

@@ -73,10 +73,11 @@ meRoutes.get("/workspaces/:ws/projects", async (c) => {
 
   const projects = await listProjects(client, workspace.id);
   return Response.json({
-    projects: projects.map(({ id, slug: projectSlug, name }) => ({
+    projects: projects.map(({ id, slug: projectSlug, name, work_unit_kind }) => ({
       id,
       slug: projectSlug,
       name,
+      workUnitKind: work_unit_kind,
     })),
   });
 });

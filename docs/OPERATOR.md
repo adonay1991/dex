@@ -39,8 +39,9 @@ Three steps deserve a note:
   itself when PostgREST is unreachable, which is right on a laptop with Docker off and
   wrong here: the gate already needs the stack up for `test:db`, so a silent skip would be
   a hole in it. With the variable set, unreachable is a failure. The CI's `db` job sets it
-  the same way, through `bun run test:embeds`; `bun run test:unit` is the mirror image —
-  everything except that file, for the job that has no database.
+  the same way, through `bun run test:embeds` and `bun run test:api-db` (the `*.db.test.ts`
+  files, which drive the API against the seeded database); `bun run test:unit` is the
+  mirror image — everything except those files, for the job that has no database.
 - **`test:db`** (`scripts/db-test.sh`) needs the local stack up. `psql` is not on the
   PATH, so it reaches the database through `docker exec` on the `supabase_db_dex`
   container; with the stack down it stops with `start it with: bun run db:start` rather

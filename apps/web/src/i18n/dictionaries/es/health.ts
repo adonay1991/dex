@@ -65,5 +65,7 @@ export const health: typeof En = {
     by: (author) => `por ${author}`,
     promote: "Poner en firme",
     discard: "Descartar",
+    noWorkUnit: "Todavía sin unidad de trabajo",
+    setWorkUnit: "Indicar su unidad de trabajo",
   },
 };

@@ -43,12 +43,28 @@ export const decisionCreateInputSchema = z
     participants: z.array(participantInputSchema).default([]),
     /** Raw evidence refs, parsed with parseEvidenceRef server-side. */
     links: z.array(z.string().min(1)).default([]),
+    /**
+     * Unit of work, as typed (`284996`, `AB#284996`, `login-rate-limit`); normalized
+     * server-side against the project's kind. Required to create a decision as `decided`.
+     */
+    workUnit: z.string().min(1).max(300).optional(),
+    /** Current git branch, used to infer the unit of work when `workUnit` is absent. */
+    branch: z.string().min(1).max(255).optional(),
+    /** The caller checked that the unit of work exists (e.g. `az boards work-item show`). */
+    workUnitVerified: z.boolean().default(false),
   })
   .refine((d) => d.decisionType !== "workaround" || d.reviewBy !== undefined, {
     error: "a workaround requires reviewBy (temporary debt must have a review date)",
     path: ["reviewBy"],
   });
 export type DecisionCreateInput = z.infer<typeof decisionCreateInputSchema>;
+
+/** Set or correct the unit of work of an existing decision. */
+export const workUnitUpdateInputSchema = z.object({
+  workUnit: z.string().min(1).max(300),
+  workUnitVerified: z.boolean().default(false),
+});
+export type WorkUnitUpdateInput = z.infer<typeof workUnitUpdateInputSchema>;
 
 /** Entries whose whole content is their text: without a body there is nothing to read. */
 const ANNOTATION_EVENT_TYPES: readonly string[] = [

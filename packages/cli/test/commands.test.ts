@@ -970,3 +970,163 @@ describe("export", () => {
     expect(result.calls).toHaveLength(0);
   });
 });
+
+describe("unit of work", () => {
+  /** A repo with context whose HEAD points at `branch`; `worktree` makes `.git` a file. */
+  async function repoOnBranch(branch: string, worktree = false): Promise<string> {
+    const dir = await repoWithContext();
+    if (worktree) {
+      const gitDir = await tempDir("dex-gitdir-");
+      await writeFile(join(gitDir, "HEAD"), `ref: refs/heads/${branch}\n`);
+      await writeFile(join(dir, ".git"), `gitdir: ${gitDir}\n`);
+    } else {
+      await mkdir(join(dir, ".git"));
+      await writeFile(join(dir, ".git", "HEAD"), `ref: refs/heads/${branch}\n`);
+    }
+    return dir;
+  }
+
+  test("without --unit the current branch travels for the server to infer from", async () => {
+    const cwd = await repoOnBranch("feat/284996-login-rate-limit");
+    const result = await runCli(["Rate limit the login"], {
+      cwd,
+      handler: () => json(CREATED, 201),
+    });
+    expect(result.code).toBe(0);
+    expect(result.calls[0]?.body).toMatchObject({ branch: "feat/284996-login-rate-limit" });
+    expect(result.calls[0]?.body?.workUnit).toBeUndefined();
+  });
+
+  test("dex add says which unit it got from the branch", async () => {
+    const cwd = await repoOnBranch("feat/284996-login-rate-limit");
+    const created = {
+      decision: {
+        ...CREATED.decision,
+        workUnit: { kind: "azure_devops", ref: "284996", source: "branch" },
+      },
+    };
+    const result = await runCli(["Rate limit the login"], {
+      cwd,
+      handler: () => json(created, 201),
+    });
+    expect(result.code).toBe(0);
+    expect(result.stdout[2]).toBe(
+      "unit of work: 284996 (from branch feat/284996-login-rate-limit; pass --unit to change it)",
+    );
+  });
+
+  test("dex add says a typed unit was taken as typed", async () => {
+    const cwd = await repoWithContext();
+    const created = {
+      decision: { ...CREATED.decision, workUnit: { kind: "slug", ref: "login", source: "typed" } },
+    };
+    const result = await runCli(["Rate limit the login", "-u", "login"], {
+      cwd,
+      handler: () => json(created, 201),
+    });
+    expect(result.stdout[2]).toBe("unit of work: login (as typed)");
+  });
+
+  test("dex add warns when the decision got no unit of work, and --json carries it", async () => {
+    const cwd = await repoWithContext();
+    const draft = {
+      decision: { ...CREATED.decision, status: "draft", workUnit: null },
+    };
+    const text = await runCli(["Rate limit the login", "--draft"], {
+      cwd,
+      handler: () => json(draft, 201),
+    });
+    expect(text.stdout[2]).toBe("no unit of work: it stays a draft until `dex unit DEC-42 <unit>`");
+
+    const asJson = await runCli(["Rate limit the login", "--draft", "--json"], {
+      cwd,
+      handler: () => json(draft, 201),
+    });
+    expect(parseEnvelope(asJson).data.workUnit).toBeNull();
+  });
+
+  test("the branch is read through a worktree's .git file too", async () => {
+    const cwd = await repoOnBranch("feat/diseno-ticket-centrico", true);
+    const result = await runCli(["Rate limit the login"], {
+      cwd,
+      handler: () => json(CREATED, 201),
+    });
+    expect(result.calls[0]?.body).toMatchObject({ branch: "feat/diseno-ticket-centrico" });
+  });
+
+  test("--unit wins over the branch and --unit-verified goes with it", async () => {
+    const cwd = await repoOnBranch("feat/something-else");
+    const result = await runCli(["Rate limit the login", "-u", "AB#284996", "--unit-verified"], {
+      cwd,
+      handler: () => json(CREATED, 201),
+    });
+    expect(result.code).toBe(0);
+    const body = result.calls[0]?.body;
+    expect(body).toMatchObject({ workUnit: "AB#284996", workUnitVerified: true });
+    expect(body?.branch).toBeUndefined();
+  });
+
+  test("--unit-verified without --unit is a usage error and sends nothing", async () => {
+    const cwd = await repoWithContext();
+    const result = await runCli(["Rate limit the login", "--unit-verified"], { cwd });
+    expect(result.code).toBe(2);
+    expect(result.calls).toHaveLength(0);
+  });
+
+  test("a refused acceptance surfaces the server's reason", async () => {
+    const cwd = await repoWithContext();
+    const result = await runCli(["Rate limit the login", "--json"], {
+      cwd,
+      handler: () =>
+        json(
+          {
+            error: {
+              code: "validation_error",
+              message: "an accepted decision needs a unit of work: pass …",
+            },
+          },
+          422,
+        ),
+    });
+    expect(result.code).toBe(1);
+    expect(parseEnvelope(result).error.message).toContain("needs a unit of work");
+  });
+
+  test("dex unit ties a decision to its unit of work", async () => {
+    const result = await runCli(["unit", "dec-7", "284996", "--verified", "-W", "atlax"], {
+      handler: () => json({ workUnit: { kind: "azure_devops", ref: "284996", verified: true } }),
+    });
+    expect(result.code).toBe(0);
+    expect(result.out).toBe("DEC-7 is tied to 284996 (verified)");
+    const call = result.calls[0] as Call;
+    expect(call.method).toBe("PUT");
+    expect(call.url).toBe("https://dex.test/api/v1/decisions/DEC-7/work-unit?workspace=atlax");
+    expect(call.body).toEqual({ workUnit: "284996", workUnitVerified: true });
+  });
+
+  test("dex unit needs both the decision and the unit", async () => {
+    const result = await runCli(["unit", "DEC-7", "-W", "atlax"]);
+    expect(result.code).toBe(2);
+    expect(result.calls).toHaveLength(0);
+  });
+
+  test("dex show prints the unit of work and whether anyone checked it", async () => {
+    const result = await runCli(["show", "DEC-7", "-W", "atlax"], {
+      handler: () =>
+        json({
+          decision: {
+            id: "11111111-2222-3333-4444-555555555555",
+            ref: "DEC-7",
+            title: "Rate limit the login",
+            status: "decided",
+            workUnit: { kind: "slug", ref: "login-rate-limit", verifiedBy: null },
+          },
+          events: [],
+          evidence: [],
+          relations: [],
+        }),
+    });
+    expect(result.code).toBe(0);
+    expect(result.out).toContain("unit of work: login-rate-limit (not verified)");
+  });
+});

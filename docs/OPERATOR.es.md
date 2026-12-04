@@ -42,8 +42,9 @@ Tres pasos merecen una nota:
   Docker apagado y lo equivocado aquí: el gate ya necesita el stack levantado para
   `test:db`, así que un salto silencioso sería un agujero en él. Con la variable puesta, no
   alcanzar el stack es un fallo. El job `db` del CI la pone igual, a través de
-  `bun run test:embeds`; `bun run test:unit` es la imagen simétrica — todo menos ese
-  fichero, para el job que no tiene base de datos.
+  `bun run test:embeds` y de `bun run test:api-db` (los `*.db.test.ts`, que recorren la API
+  contra la base sembrada); `bun run test:unit` es la imagen simétrica — todo menos esos
+  ficheros, para el job que no tiene base de datos.
 - **`test:db`** (`scripts/db-test.sh`) necesita el stack local levantado. `psql` no está en
   el PATH, así que llega a la base de datos por `docker exec` en el contenedor
   `supabase_db_dex`; con el stack parado se detiene con `start it with: bun run db:start` en

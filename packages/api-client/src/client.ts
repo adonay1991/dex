@@ -21,6 +21,8 @@ import type {
   MutationOptions,
   ProjectSummary,
   SearchResult,
+  SetWorkUnitInput,
+  SetWorkUnitResult,
   SupersedeInput,
   SupersedeResult,
   WorkspaceSummary,
@@ -159,6 +161,19 @@ export class DexClient {
       { body: input, idempotencyKey: options.idempotencyKey },
     );
     return res.evidence;
+  }
+
+  /** Set or correct the unit of work of a decision (`DEC-42` or a uuid). */
+  setWorkUnit(
+    decisionId: string,
+    input: SetWorkUnitInput,
+    workspaceSlug?: string,
+  ): Promise<SetWorkUnitResult> {
+    return this.#request<SetWorkUnitResult>(
+      "PUT",
+      `/decisions/${encodeURIComponent(decisionId)}/work-unit`,
+      { body: input, query: { workspace: workspaceSlug } },
+    );
   }
 
   supersede(

@@ -95,6 +95,32 @@ export async function findRepoRoot(startDir: string): Promise<string | null> {
   }
 }
 
+/**
+ * The branch checked out in the repository around `startDir`, read straight from the git
+ * files (no subprocess: the CLI must not depend on a `git` binary being on PATH). In a
+ * worktree `.git` is a file whose `gitdir:` line points at the real directory. Returns null
+ * outside a repository and on a detached HEAD — neither names a unit of work.
+ */
+export async function currentBranch(startDir: string): Promise<string | null> {
+  const root = await findRepoRoot(startDir);
+  if (!root) return null;
+  const entry = join(root, GIT_ENTRY);
+  let gitDir = entry;
+  try {
+    const info = await stat(entry);
+    if (info.isFile()) {
+      const pointer = /^gitdir:\s*(.+)$/m.exec(await readFile(entry, "utf8"))?.[1]?.trim();
+      if (!pointer) return null;
+      gitDir = resolve(root, pointer);
+    }
+    const head = (await readFile(join(gitDir, "HEAD"), "utf8")).trim();
+    const ref = /^ref:\s*refs\/heads\/(.+)$/.exec(head)?.[1];
+    return ref ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export interface ResolveContextInput {
   explicitWorkspace?: string;
   explicitProject?: string;

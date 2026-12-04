@@ -23,4 +23,9 @@ export const common: typeof En = {
   settings: "Ajustes",
   signOut: "Cerrar sesión",
   onTheRecord: "en el registro",
+  workUnitKind: "Las decisiones se atan a",
+  workUnitKinds: {
+    slug: "el slug del trabajo (sin tickets)",
+    azure_devops: "work items de Azure DevOps",
+  },
 };

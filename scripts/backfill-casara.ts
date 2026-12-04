@@ -317,6 +317,11 @@ for (const spec of specs) {
       review_by: spec.reviewBy,
       captured_via: "cli",
       created_by: actorId,
+      // Every accepted decision needs a unit of work (proposal 2026-12-03, C7). These are
+      // dev fixtures recorded months after the fact and the real ADO work items are not
+      // on file, so the seed project keeps the default `slug` kind and each case uses its
+      // own key — inventing work item numbers would pass for real ones.
+      work_unit_ref: spec.key,
     })
     .select("id, number")
     .single();

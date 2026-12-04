@@ -1,5 +1,6 @@
 "use client";
 
+import { WORK_UNIT_KINDS } from "@dex/core";
 import { useActionState } from "react";
 import { fieldClass, fieldLabelClass, primaryButtonClass } from "@/components/ui";
 import { useDict } from "@/i18n/provider";
@@ -8,7 +9,8 @@ import { type CreateProjectState, createProject } from "./actions";
 const initial: CreateProjectState = {};
 
 export function ProjectForm({ workspaceSlug }: { workspaceSlug: string }) {
-  const { projects } = useDict().settings;
+  const dict = useDict();
+  const { projects } = dict.settings;
   const [state, action, pending] = useActionState(createProject, initial);
 
   return (
@@ -43,6 +45,17 @@ export function ProjectForm({ workspaceSlug }: { workspaceSlug: string }) {
       <label className="block">
         <span className={fieldLabelClass}>{projects.description}</span>
         <input name="description" maxLength={500} className={fieldClass} />
+      </label>
+
+      <label className="block">
+        <span className={fieldLabelClass}>{dict.common.workUnitKind}</span>
+        <select name="workUnitKind" defaultValue="slug" className={fieldClass}>
+          {WORK_UNIT_KINDS.map((kind) => (
+            <option key={kind} value={kind}>
+              {dict.common.workUnitKinds[kind]}
+            </option>
+          ))}
+        </select>
       </label>
 
       <div className="flex items-center gap-3">

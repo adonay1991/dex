@@ -1,5 +1,6 @@
 "use server";
 
+import { workUnitKindSchema } from "@dex/core";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -22,6 +23,7 @@ function createProjectSchema(copy: { slugFormat: string }) {
       .max(50),
     name: z.string().min(1).max(100),
     description: z.string().max(500).optional(),
+    workUnitKind: workUnitKindSchema.default("slug"),
   });
 }
 
@@ -39,6 +41,7 @@ export async function createProject(
     slug: formData.get("slug"),
     name: formData.get("name"),
     description: formData.get("description") || undefined,
+    workUnitKind: formData.get("workUnitKind") || undefined,
   });
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? errors.invalidInput };
 
@@ -58,6 +61,7 @@ export async function createProject(
     slug: parsed.data.slug,
     name: parsed.data.name,
     description: parsed.data.description ?? null,
+    work_unit_kind: parsed.data.workUnitKind,
   });
 
   if (error) {

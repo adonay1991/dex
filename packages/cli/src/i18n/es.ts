@@ -116,6 +116,13 @@ export const messages: Messages = {
     duplicateAdviceShort: "Usa --force para registrarla igualmente.",
     created: (ref: string, status: string, scope: string) =>
       `Registrada ${ref} · ${status} · ${scope}`,
+    workUnitTyped: (ref: string) => `unidad de trabajo: ${ref} (indicada)`,
+    workUnitFromBranch: (ref: string, branch: string) =>
+      `unidad de trabajo: ${ref} (deducida de la rama ${branch}; usa --unit para cambiarla)`,
+    noWorkUnit: (ref: string) =>
+      `sin unidad de trabajo: sigue como borrador hasta \`dex unit ${ref} <unidad>\``,
+    unitVerifiedNeedsUnit:
+      "--unit-verified necesita --unit: indica qué unidad de trabajo has comprobado",
   },
 
   ls: {
@@ -141,6 +148,15 @@ export const messages: Messages = {
     relations: (count: number) => `Relaciones (${count})`,
     timeline: (count: number) => `Cronología (${count})`,
     retracted: " (retirado)",
+    workUnit: (ref: string, verified: boolean) =>
+      `unidad de trabajo: ${ref}${verified ? " (comprobada)" : " (sin comprobar)"}`,
+  },
+
+  unit: {
+    missingArguments: "faltan argumentos — dex unit DEC-42 <unidad de trabajo>",
+    extraArguments: (extra: string) => `sobran argumentos (${extra})`,
+    set: (ref: string, unit: string, verified: boolean) =>
+      `${ref} queda atada a ${unit}${verified ? " (comprobada)" : ""}`,
   },
 
   id: {
@@ -268,6 +284,7 @@ Comandos
   reaffirm     atajo de \`event <ref> reaffirmed\`
   link         adjuntar pruebas (PR, commit, work item, URL, cita)
   supersede    registrar una decisión que reemplaza a otra
+  unit         atar una decisión a su unidad de trabajo (ticket o slug)
   health       qué reclama atención: revisiones vencidas, conflictos, decisiones sin pruebas
   export       exportar un espacio de trabajo (jsonl | markdown)
   login        guardar un token de API
@@ -299,7 +316,9 @@ Códigos de salida
     topics: {
       add: `dex add "<título>" [opciones]   (la palabra \`add\` es opcional)
 
-Registra una decisión. Solo el título es obligatorio; lo demás es depuración posterior.
+Registra una decisión. Un borrador solo necesita el título; una decisión en firme
+necesita además su unidad de trabajo: el work item de Azure DevOps o el slug del trabajo,
+según el proyecto.
 
 Opciones
   -t, --type <tipo>        ${DECISION_TYPES.join(" | ")}
@@ -314,9 +333,13 @@ Opciones
       --with <nombre>      participante, registrado como \`consulted\` (repetible)
       --force              registrar aunque ya exista una decisión parecida
       --idempotency-key K  sustituir la Idempotency-Key generada
+  -u, --unit <ref>         unidad de trabajo: 284996, AB#284996 o un slug (login-rate-limit)
+      --unit-verified      has comprobado que la unidad de trabajo existe
   -W, --workspace / -p, --project / --json
 
 Notas
+  Sin --unit, la unidad de trabajo sale de la rama de git actual cuando sigue el patrón
+  <tipo>/<slug> (feat/284996-login → 284996 en un proyecto de Azure DevOps).
   Un duplicado (409) sale con código 5 e imprime la referencia existente — añade un
   evento a esa decisión en lugar de registrar otra.
   Los tokens de agente (dexw_) siempre crean borradores, diga lo que diga --status.`,
@@ -439,6 +462,17 @@ Muestra la identidad detrás del token actual, sus ámbitos y sus espacios de tr
       use: `dex use <workspace>[/<proyecto>]
 
 Guarda el contexto por defecto que se usa cuando no hay opción ni .dex.toml que apliquen.`,
+
+      unit: `dex unit <ref> <unidad de trabajo> [opciones]
+
+Ata una decisión a su unidad de trabajo, o la corrige. Un borrador la necesita antes de
+poder aceptarse. El proyecto decide el tipo: un work item de Azure DevOps (284996,
+AB#284996, la URL del work item) o el slug del trabajo (login-rate-limit). Los tokens de
+agente pueden usarlo: no promociona el borrador.
+
+Opciones
+      --verified       has comprobado que la unidad de trabajo existe
+  -W, --workspace / --json`,
 
       help: `dex help [comando]`,
     },

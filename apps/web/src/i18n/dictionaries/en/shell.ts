@@ -58,6 +58,8 @@ export const shell = {
     type: "Type",
     statement: "What was decided",
     reviewBy: "Review by — required for a workaround",
+    workUnit: "Unit of work — required to file as decided",
+    workUnitPlaceholder: "284996 or login-rate-limit",
     filing: "Filing…",
     fileAsDecided: "File as decided",
     saveAsDraft: "Save as draft",

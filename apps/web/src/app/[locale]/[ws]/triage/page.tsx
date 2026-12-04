@@ -38,13 +38,16 @@ export default async function TriagePage({
     .select(
       // Composite foreign keys must be embedded by TABLE name; embedding by column
       // (`project:project_id`) fails with PGRST200 and silently returns no rows.
-      "id, number, title, statement, decision_type, captured_via, created_at, project(slug, name), author:created_by(display_name)",
+      "id, number, title, statement, decision_type, captured_via, created_at, work_unit_ref, project(slug, name), author:created_by(display_name)",
     )
     .eq("workspace_id", workspace.id)
     .eq("status", "draft")
     .order("created_at", { ascending: false });
 
   const rows = drafts ?? [];
+  // Promoting needs a unit of work (proposal 2026-12-03, C7): only these can go in one click,
+  // and the bulk action counts — and promotes — exactly these.
+  const ready = rows.filter((d) => d.work_unit_ref !== null);
 
   return (
     <div className="mx-auto max-w-4xl px-5 py-8 pb-28 sm:px-8">
@@ -54,12 +57,12 @@ export default async function TriagePage({
           <h1 className="mt-1 font-display text-3xl leading-tight tracking-tight">{dict.title}</h1>
           <p className="mt-1.5 max-w-lg text-sm text-ink-soft">{dict.intro}</p>
         </div>
-        {rows.length > 1 ? (
+        {ready.length > 1 ? (
           <form action={promoteAllDrafts}>
             <input type="hidden" name="ws" value={workspace.slug} />
             <input type="hidden" name="path" value={`/${locale}/${ws}/triage`} />
             <button type="submit" className={buttonClass}>
-              {dict.promoteAll(rows.length)}
+              {dict.promoteAll(ready.length)}
             </button>
           </form>
         ) : null}
@@ -108,17 +111,34 @@ export default async function TriagePage({
                       {project ? (
                         <span className="margin-note text-ink-soft">{project.name}</span>
                       ) : null}
+                      {d.work_unit_ref ? (
+                        <span className="margin-note font-mono text-ink-soft">
+                          {d.work_unit_ref}
+                        </span>
+                      ) : (
+                        <span className="margin-note text-ink-challenged">{dict.noWorkUnit}</span>
+                      )}
                     </div>
                   </div>
 
                   <div className="flex shrink-0 items-center gap-3">
-                    <form action={promoteDraft}>
-                      <input type="hidden" name="decisionId" value={d.id} />
-                      <input type="hidden" name="path" value={`/${locale}/${ws}/triage`} />
-                      <button type="submit" className={primaryButtonClass}>
-                        {dict.promote}
-                      </button>
-                    </form>
+                    {d.work_unit_ref ? (
+                      <form action={promoteDraft}>
+                        <input type="hidden" name="decisionId" value={d.id} />
+                        <input type="hidden" name="path" value={`/${locale}/${ws}/triage`} />
+                        <button type="submit" className={primaryButtonClass}>
+                          {dict.promote}
+                        </button>
+                      </form>
+                    ) : (
+                      <Link
+                        href={`/${workspace.slug}/d/${formatDecisionRef(d.number)}`}
+                        prefetch={false}
+                        className={buttonClass}
+                      >
+                        {dict.setWorkUnit}
+                      </Link>
+                    )}
                     <form action={discardDraft}>
                       <input type="hidden" name="decisionId" value={d.id} />
                       <input type="hidden" name="path" value={`/${locale}/${ws}/triage`} />

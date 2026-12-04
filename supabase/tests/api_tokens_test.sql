@@ -184,8 +184,8 @@ declare
   v_decision uuid;
   v_created_by uuid;
 begin
-  insert into public.decision (workspace_id, project_id, title, decision_type)
-  values ('00000000-0000-0000-0000-0000000bb001', '00000000-0000-0000-0000-0000000bc001',
+  insert into public.decision (workspace_id, project_id, work_unit_ref, title, decision_type)
+  values ('00000000-0000-0000-0000-0000000bb001', '00000000-0000-0000-0000-0000000bc001', 'test-unit',
           'Evidence must be attachable', 'process')
   returning id into v_decision;
 
@@ -216,8 +216,8 @@ begin
   if n <> 1 then raise exception 'an agent token must see only its workspace projects, saw %', n; end if;
 
   -- capture is a write scope: creating inside its own workspace works
-  insert into public.decision (workspace_id, project_id, title)
-  values ('00000000-0000-0000-0000-0000000bb001', '00000000-0000-0000-0000-0000000bc001',
+  insert into public.decision (workspace_id, project_id, work_unit_ref, title)
+  values ('00000000-0000-0000-0000-0000000bb001', '00000000-0000-0000-0000-0000000bc001', 'test-unit',
           'Captured by an agent')
   returning id into v_capture;
 
@@ -249,8 +249,8 @@ begin
 
   -- …but not one row outside it
   begin
-    insert into public.decision (workspace_id, project_id, title)
-    values ('00000000-0000-0000-0000-0000000bb002', '00000000-0000-0000-0000-0000000bc002',
+    insert into public.decision (workspace_id, project_id, work_unit_ref, title)
+    values ('00000000-0000-0000-0000-0000000bb002', '00000000-0000-0000-0000-0000000bc002', 'test-unit',
             'Captured in the wrong tenant');
     raise exception 'an agent token must not write outside its workspace';
   exception when insufficient_privilege then null;
@@ -272,8 +272,8 @@ begin
 
   -- but a read scope cannot write, even where RLS would otherwise allow it
   begin
-    insert into public.decision (workspace_id, project_id, title)
-    values ('00000000-0000-0000-0000-0000000bb001', '00000000-0000-0000-0000-0000000bc001',
+    insert into public.decision (workspace_id, project_id, work_unit_ref, title)
+    values ('00000000-0000-0000-0000-0000000bb001', '00000000-0000-0000-0000-0000000bc001', 'test-unit',
             'Written without a write scope');
     raise exception 'a read-only token must not create decisions';
   exception when insufficient_privilege then null;
