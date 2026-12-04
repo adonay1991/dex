@@ -21,4 +21,10 @@ export const common = {
   settings: "Settings",
   signOut: "Sign out",
   onTheRecord: "on the record",
+  /** What ties a decision to the work it came from — chosen per project, at creation. */
+  workUnitKind: "Decisions are tied to",
+  workUnitKinds: {
+    slug: "the slug of the work (no ticketing)",
+    azure_devops: "Azure DevOps work items",
+  },
 };

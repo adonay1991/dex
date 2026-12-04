@@ -1,5 +1,6 @@
 "use client";
 
+import { WORK_UNIT_KINDS } from "@dex/core";
 import { useActionState } from "react";
 import { fieldClass, fieldLabelClass, primaryButtonClass, Rule } from "@/components/ui";
 import { useDict } from "@/i18n/provider";
@@ -8,7 +9,8 @@ import { type CreateWorkspaceState, createWorkspace } from "./actions";
 const initial: CreateWorkspaceState = {};
 
 export default function NewWorkspacePage() {
-  const { newWorkspace } = useDict().shell;
+  const dict = useDict();
+  const { newWorkspace } = dict.shell;
   const [state, action, pending] = useActionState(createWorkspace, initial);
 
   return (
@@ -41,6 +43,16 @@ export default function NewWorkspacePage() {
           <label className="block">
             <span className={fieldLabelClass}>{newWorkspace.projectSlug}</span>
             <input name="projectSlug" required className={fieldClass} placeholder="casara" />
+          </label>
+          <label className="block">
+            <span className={fieldLabelClass}>{dict.common.workUnitKind}</span>
+            <select name="workUnitKind" defaultValue="slug" className={fieldClass}>
+              {WORK_UNIT_KINDS.map((kind) => (
+                <option key={kind} value={kind}>
+                  {dict.common.workUnitKinds[kind]}
+                </option>
+              ))}
+            </select>
           </label>
 
           {state.error ? <p className="text-sm text-ink-challenged">{state.error}</p> : null}

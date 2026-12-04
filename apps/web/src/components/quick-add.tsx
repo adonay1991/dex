@@ -212,6 +212,18 @@ function QuickAddPanel({
             </label>
 
             <label className="block">
+              <span className={fieldLabelClass}>{quickAdd.workUnit}</span>
+              <input
+                name="workUnit"
+                maxLength={300}
+                autoComplete="off"
+                spellCheck={false}
+                className={`${fieldClass} font-mono`}
+                placeholder={quickAdd.workUnitPlaceholder}
+              />
+            </label>
+
+            <label className="block">
               <span className={fieldLabelClass}>{quickAdd.reviewBy}</span>
               <input type="date" name="reviewBy" className={fieldClass} />
             </label>

@@ -74,5 +74,8 @@ export const health = {
     by: (author: string) => `by ${author}`,
     promote: "Promote to decided",
     discard: "Discard",
+    /** A draft without a unit of work cannot be promoted (proposal 2026-12-03, C7). */
+    noWorkUnit: "No unit of work yet",
+    setWorkUnit: "Add its unit of work",
   },
 };

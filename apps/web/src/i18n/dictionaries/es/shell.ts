@@ -49,6 +49,8 @@ export const shell: typeof En = {
     type: "Tipo",
     statement: "Qué se decidió",
     reviewBy: "Revisar antes de — obligatorio en un apaño",
+    workUnit: "Unidad de trabajo — obligatoria para archivar en firme",
+    workUnitPlaceholder: "284996 o login-rate-limit",
     filing: "Archivando…",
     fileAsDecided: "Archivar en firme",
     saveAsDraft: "Guardar como borrador",

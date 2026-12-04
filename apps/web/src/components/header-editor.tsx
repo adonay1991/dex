@@ -20,6 +20,7 @@ export function HeaderEditor({
   tags,
   decisionType,
   reviewBy,
+  workUnit,
 }: {
   decisionId: string;
   title: string;
@@ -28,6 +29,7 @@ export function HeaderEditor({
   tags: string[];
   decisionType: DecisionType;
   reviewBy: string | null;
+  workUnit: string | null;
 }) {
   const dict = useDict();
   const t = dict.record.editor;
@@ -95,6 +97,18 @@ export function HeaderEditor({
             <input name="tags" defaultValue={tags.join(", ")} className={inputClass} />
           </label>
         </div>
+
+        <label className="block">
+          <span className={labelClass}>{t.workUnit}</span>
+          <input
+            name="workUnit"
+            maxLength={300}
+            autoComplete="off"
+            spellCheck={false}
+            defaultValue={workUnit ?? ""}
+            className={`${inputClass} font-mono`}
+          />
+        </label>
 
         <p className="text-ink-faint text-xs">{t.note}</p>
 

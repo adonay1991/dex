@@ -60,11 +60,14 @@ export async function promoteAllDrafts(formData: FormData) {
     .maybeSingle();
   if (!workspace) throw new Error(t.workspaceNotFound);
 
+  // Only drafts that already carry their unit of work: the rest cannot be accepted
+  // (proposal 2026-12-03, C7), and one of them in the batch would fail the whole insert.
   const { data: drafts } = await supabase
     .from("decision")
     .select("id")
     .eq("workspace_id", workspace.id)
-    .eq("status", "draft");
+    .eq("status", "draft")
+    .not("work_unit_ref", "is", null);
 
   const rows = drafts ?? [];
   if (rows.length > 0) {

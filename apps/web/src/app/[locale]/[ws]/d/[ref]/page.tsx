@@ -339,7 +339,19 @@ export default async function DecisionDetailPage({
       ) : null}
 
       <Rule className="mt-8" />
-      <dl className="grid grid-cols-2 gap-x-6 gap-y-4 py-4 sm:grid-cols-4">
+      <dl className="grid grid-cols-2 gap-x-6 gap-y-4 py-4 sm:grid-cols-3 lg:grid-cols-5">
+        <Field label={t.fields.workUnit}>
+          {decision.work_unit_ref ? (
+            <span className="font-mono">
+              {decision.work_unit_ref}
+              {decision.work_unit_verified_by ? null : (
+                <span className="font-sans text-ink-faint"> · {t.fields.unverified}</span>
+              )}
+            </span>
+          ) : (
+            t.fields.empty
+          )}
+        </Field>
         <Field label={t.fields.decided}>{shortDate(decision.decided_at, fmt)}</Field>
         <Field label={t.fields.reviewBy}>{shortDate(decision.review_by, fmt)}</Field>
         <Field label={t.fields.capturedVia}>
@@ -359,6 +371,7 @@ export default async function DecisionDetailPage({
         tags={decision.tags}
         decisionType={decision.decision_type}
         reviewBy={decision.review_by}
+        workUnit={decision.work_unit_ref}
       />
 
       <div className="mt-10 grid gap-10 lg:grid-cols-[minmax(0,1fr)_18rem]">

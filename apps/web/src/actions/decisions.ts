@@ -1,14 +1,17 @@
 "use server";
 
 import {
+  type DecisionStatus,
   type DecisionType,
   decisionCreateInputSchema,
   decisionPath,
   type EvidenceKind,
   eventAppendInputSchema,
   formatDecisionRef,
+  normalizeWorkUnit,
   parseDecisionRef,
   parseEvidenceRef,
+  type WorkUnitKind,
 } from "@dex/core";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
@@ -102,6 +105,13 @@ function friendly(
   if (error.code === "23502" && error.message.includes("created_by")) {
     return t.createdByMigration;
   }
+  // The unit-of-work guard speaks English from the database; the person reads their language.
+  if (
+    error.code === "23514" &&
+    error.message.startsWith("an accepted decision needs a unit of work")
+  ) {
+    return t.workUnitNeededToAccept;
+  }
   return error.message;
 }
 
@@ -143,6 +153,8 @@ interface DecisionContext {
   workspaceId: string;
   projectId: string;
   decisionType: DecisionType;
+  status: DecisionStatus;
+  workUnitRef: string | null;
   wsSlug: string | null;
   projectSlug: string | null;
 }
@@ -150,7 +162,7 @@ interface DecisionContext {
 async function loadContext(db: Db, decisionId: string): Promise<DecisionContext | null> {
   const { data } = await db
     .from("decision")
-    .select("id, number, workspace_id, project_id, decision_type")
+    .select("id, number, workspace_id, project_id, decision_type, status, work_unit_ref")
     .eq("id", decisionId)
     .maybeSingle();
   const decision = data as {
@@ -159,6 +171,8 @@ async function loadContext(db: Db, decisionId: string): Promise<DecisionContext 
     workspace_id: string;
     project_id: string;
     decision_type: DecisionType;
+    status: DecisionStatus;
+    work_unit_ref: string | null;
   } | null;
   if (!decision) return null;
 
@@ -173,6 +187,8 @@ async function loadContext(db: Db, decisionId: string): Promise<DecisionContext 
     workspaceId: decision.workspace_id,
     projectId: decision.project_id,
     decisionType: decision.decision_type,
+    status: decision.status,
+    workUnitRef: decision.work_unit_ref,
     wsSlug: (workspace.data as { slug: string } | null)?.slug ?? null,
     projectSlug: (project.data as { slug: string } | null)?.slug ?? null,
   };
@@ -182,6 +198,20 @@ function revalidateDecision(ctx: DecisionContext): void {
   if (!ctx.wsSlug) return;
   revalidatePath(decisionPath(ctx.wsSlug, ctx.number));
   if (ctx.projectSlug) revalidatePath(`/${ctx.wsSlug}/${ctx.projectSlug}`);
+}
+
+/**
+ * The kind of unit of work of a project. A plain lookup by id: embedding the project from
+ * the decision would go through a composite foreign key, which PostgREST answers with
+ * PGRST200 (see lib/embeds.ts).
+ */
+async function projectKindOf(db: Db, projectId: string): Promise<WorkUnitKind | null> {
+  const { data } = await db
+    .from("project")
+    .select("work_unit_kind")
+    .eq("id", projectId)
+    .maybeSingle();
+  return (data as { work_unit_kind: WorkUnitKind } | null)?.work_unit_kind ?? null;
 }
 
 async function requireSession(db: Db): Promise<string | null> {
@@ -210,6 +240,7 @@ export async function createDecision(_prev: ActionState, formData: FormData): Pr
     tags: commaList(formData, "tags"),
     participants: commaList(formData, "participants").map((displayName) => ({ displayName })),
     links: lines(formData, "links"),
+    workUnit: text(formData, "workUnit"),
   });
   if (!parsed.success)
     return { error: firstIssue(parsed.error, t.errors.invalidInput, t.errors.schema) };
@@ -224,6 +255,18 @@ export async function createDecision(_prev: ActionState, formData: FormData): Pr
   const project = await getProject(db, workspace.id, input.projectSlug);
   if (!project) return { error: t.errors.projectNotFound(input.projectSlug) };
 
+  // Unit of work (proposal 2026-12-03, C7): required to file as decided. Checked before the
+  // insert — the database refuses the acceptance too, but only after the row exists, which
+  // would leave a draft behind that the person never asked for.
+  let workUnitRef: string | null = null;
+  if (input.workUnit) {
+    workUnitRef = normalizeWorkUnit(project.work_unit_kind, input.workUnit);
+    if (!workUnitRef) return { error: t.errors.workUnitInvalid(project.work_unit_kind) };
+  }
+  if (input.initialStatus === "decided" && !workUnitRef) {
+    return { error: t.errors.workUnitRequired(project.work_unit_kind) };
+  }
+
   const insert: Record<string, unknown> = {
     workspace_id: workspace.id,
     project_id: project.id,
@@ -231,6 +274,7 @@ export async function createDecision(_prev: ActionState, formData: FormData): Pr
     decision_type: input.decisionType,
     tags: input.tags,
     captured_via: "dashboard",
+    work_unit_ref: workUnitRef,
   };
   if (input.statement) insert.statement = input.statement;
   if (input.context) insert.context = input.context;
@@ -415,6 +459,7 @@ export async function updateDecisionHeader(
     decisionType: text(formData, "decisionType") ?? "other",
     reviewBy: text(formData, "reviewBy"),
     tags: commaList(formData, "tags"),
+    workUnit: text(formData, "workUnit"),
   });
   if (!parsed.success)
     return { error: firstIssue(parsed.error, t.errors.invalidInput, t.errors.schema) };
@@ -426,17 +471,35 @@ export async function updateDecisionHeader(
   const ctx = await loadContext(db, decisionId);
   if (!ctx) return { error: t.errors.decisionNotFound };
 
-  const { error } = await db
-    .from("decision")
-    .update({
-      title: input.title,
-      statement: input.statement ?? null,
-      context: input.context ?? null,
-      decision_type: input.decisionType,
-      tags: input.tags,
-      review_by: input.reviewBy ?? null,
-    })
-    .eq("id", decisionId);
+  // The unit of work is only touched when it changed. An unchanged one is not re-validated:
+  // the decision keeps the kind it was recorded with even if the project's kind moved on, and
+  // re-reading it against the new kind would block every unrelated edit of the header.
+  const header: Record<string, unknown> = {
+    title: input.title,
+    statement: input.statement ?? null,
+    context: input.context ?? null,
+    decision_type: input.decisionType,
+    tags: input.tags,
+    review_by: input.reviewBy ?? null,
+  };
+  const typedUnit = input.workUnit?.trim() || null;
+  if (typedUnit !== ctx.workUnitRef) {
+    if (typedUnit === null) {
+      // Clearing it is fine on a draft; a live decision must keep the one it was accepted with.
+      if (ctx.workUnitRef && ctx.status !== "draft" && ctx.status !== "merged") {
+        return { error: t.errors.workUnitCannotBeCleared };
+      }
+      header.work_unit_ref = null;
+    } else {
+      const kind = await projectKindOf(db, ctx.projectId);
+      if (!kind) return { error: t.errors.decisionNotFound };
+      const normalized = normalizeWorkUnit(kind, typedUnit);
+      if (!normalized) return { error: t.errors.workUnitInvalid(kind) };
+      header.work_unit_ref = normalized;
+    }
+  }
+
+  const { error } = await db.from("decision").update(header).eq("id", decisionId);
   if (error) return { error: friendly(error, t.errors.saveHeader, t.errors) };
 
   // Append-only is not negotiable, not even for the header (DESIGN §4.3). The body is
@@ -557,6 +620,10 @@ export async function supersedeDecision(
     }
     if (successor.id === decisionId) return { error: t.errors.selfSupersede };
   } else if (newTitle) {
+    // The successor is filed as decided, so it needs a unit of work (proposal 2026-12-03,
+    // C7): it inherits the predecessor's — it answers the same work. Without one there is
+    // nothing to inherit, and inserting first would leave an orphan draft behind.
+    if (!ctx.workUnitRef) return { error: t.errors.successorNeedsWorkUnit };
     // A workaround would need its own review date, which this form does not ask for.
     const inheritedType: DecisionType =
       ctx.decisionType === "workaround" ? "other" : ctx.decisionType;
@@ -568,6 +635,7 @@ export async function supersedeDecision(
         title: newTitle,
         decision_type: inheritedType,
         captured_via: "dashboard",
+        work_unit_ref: ctx.workUnitRef,
       })
       .select("id, number")
       .single();

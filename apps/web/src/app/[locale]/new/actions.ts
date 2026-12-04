@@ -1,5 +1,6 @@
 "use server";
 
+import { workUnitKindSchema } from "@dex/core";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { getRequestDictionary } from "@/i18n/server";
@@ -26,6 +27,7 @@ function createWorkspaceSchema(copy: Copy) {
     workspaceName: name,
     projectSlug: slug,
     projectName: name,
+    workUnitKind: workUnitKindSchema.default("slug"),
   });
 }
 
@@ -43,6 +45,7 @@ export async function createWorkspace(
     workspaceName: formData.get("workspaceName"),
     projectSlug: formData.get("projectSlug"),
     projectName: formData.get("projectName"),
+    workUnitKind: formData.get("workUnitKind") || undefined,
   });
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? copy.invalidInput };
 
@@ -61,6 +64,7 @@ export async function createWorkspace(
     workspace_id: workspaceId,
     slug: parsed.data.projectSlug,
     name: parsed.data.projectName,
+    work_unit_kind: parsed.data.workUnitKind,
   });
   if (projectError) return { error: projectError.message };
 

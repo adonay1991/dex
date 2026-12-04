@@ -9,6 +9,7 @@ import {
   latestRevalidation,
   type ParticipantRole,
   resolveRetractedIds,
+  type WorkUnitKind,
 } from "@dex/core";
 import type { createClient } from "@/lib/supabase/server";
 
@@ -31,6 +32,7 @@ export interface ProjectRow {
   id: string;
   slug: string;
   name: string;
+  work_unit_kind: WorkUnitKind;
 }
 
 export interface DecisionRow {
@@ -50,10 +52,13 @@ export interface DecisionRow {
   created_at: string;
   updated_at: string;
   captured_via: string;
+  work_unit_kind: WorkUnitKind | null;
+  work_unit_ref: string | null;
+  work_unit_verified_by: string | null;
 }
 
 export const DECISION_COLUMNS =
-  "id, number, title, statement, context, decision_type, status, tags, review_by, merged_into_id, project_id, workspace_id, decided_at, created_at, updated_at, captured_via";
+  "id, number, title, statement, context, decision_type, status, tags, review_by, merged_into_id, project_id, workspace_id, decided_at, created_at, updated_at, captured_via, work_unit_kind, work_unit_ref, work_unit_verified_by";
 
 /**
  * The columns any retraction-aware pass needs. Kept narrower than `EventRow` so views that
@@ -139,7 +144,7 @@ export async function getProject(
 ): Promise<ProjectRow | null> {
   const { data } = await db
     .from("project")
-    .select("id, slug, name")
+    .select("id, slug, name, work_unit_kind")
     .eq("workspace_id", workspaceId)
     .eq("slug", slug)
     .maybeSingle();

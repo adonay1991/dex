@@ -23,6 +23,8 @@ export const record: typeof En = {
     reviewBy: "Revisar antes de",
     capturedVia: "Registrada desde",
     tags: "Etiquetas",
+    workUnit: "Unidad de trabajo",
+    unverified: "sin comprobar",
     empty: "—",
   },
 
@@ -67,6 +69,7 @@ export const record: typeof En = {
     kind: "Tipo",
     reviewBy: "Revisar antes de",
     tags: "Etiquetas (separadas por comas)",
+    workUnit: "Unidad de trabajo: work item de ADO o slug",
     note: "Las correcciones se añaden como una aclaración; la redacción anterior se queda en el hilo.",
     pending: "Registrando…",
     submit: "Registrar la corrección",
@@ -143,6 +146,20 @@ export const record: typeof En = {
       workspaceNotFound: "no se encuentra el espacio de trabajo",
       pickProject: "elige un proyecto",
       projectNotFound: (slug: string) => `no se encuentra el proyecto "${slug}"`,
+      workUnitInvalid: (kind: "azure_devops" | "slug"): string =>
+        kind === "azure_devops"
+          ? "este proyecto ata las decisiones a work items de Azure DevOps: escribe el número (284996 o AB#284996)"
+          : "este proyecto ata las decisiones al slug del trabajo, en kebab-case (login-rate-limit)",
+      workUnitNeededToAccept:
+        "una decisión en firme necesita su unidad de trabajo: indícala, o déjala como borrador",
+      workUnitCannotBeCleared:
+        "esta decisión está en firme con una unidad de trabajo: puedes corregirla, pero no dejarla vacía",
+      successorNeedsWorkUnit:
+        "esta decisión no tiene unidad de trabajo que heredar para su sucesora: indícala primero",
+      workUnitRequired: (kind: "azure_devops" | "slug"): string =>
+        kind === "azure_devops"
+          ? "para archivarla en firme, indica el work item de Azure DevOps al que pertenece, o guárdala como borrador"
+          : "para archivarla en firme, indica el slug del trabajo del que sale, o guárdala como borrador",
       schema: {
         "title must be at least 3 characters": "el título necesita al menos 3 caracteres",
         "a workaround requires reviewBy (temporary debt must have a review date)":

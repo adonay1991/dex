@@ -37,6 +37,9 @@ export const record = {
     reviewBy: "Review by",
     capturedVia: "Captured via",
     tags: "Tags",
+    workUnit: "Unit of work",
+    /** Appended to the unit when nobody checked that it exists. */
+    unverified: "not checked",
     empty: "—",
   },
 
@@ -86,6 +89,7 @@ export const record = {
     kind: "Kind",
     reviewBy: "Review by",
     tags: "Tags (comma separated)",
+    workUnit: "Unit of work — ADO work item or slug",
     note: "Corrections are appended as a clarification; the previous wording stays in the thread.",
     pending: "Recording…",
     submit: "Record correction",
@@ -178,6 +182,21 @@ export const record = {
       workspaceNotFound: "workspace not found",
       pickProject: "pick a project",
       projectNotFound: (slug: string) => `project "${slug}" not found`,
+      /** The project decides what a unit of work is: a work item, or the slug of the work. */
+      workUnitInvalid: (kind: "azure_devops" | "slug"): string =>
+        kind === "azure_devops"
+          ? "this project ties decisions to Azure DevOps work items: write the number (284996 or AB#284996)"
+          : "this project ties decisions to the slug of the work, in kebab-case (login-rate-limit)",
+      workUnitNeededToAccept:
+        "a decision on the record needs its unit of work — give it one, or keep it as a draft",
+      workUnitCannotBeCleared:
+        "this decision is on the record with a unit of work: correct it, but do not leave it empty",
+      successorNeedsWorkUnit:
+        "this decision has no unit of work for its successor to inherit — give it one first",
+      workUnitRequired: (kind: "azure_devops" | "slug"): string =>
+        kind === "azure_devops"
+          ? "to file it as decided, give the Azure DevOps work item it belongs to — or save it as a draft"
+          : "to file it as decided, give the slug of the work it came from — or save it as a draft",
       /**
        * The contract's own validation messages, which live in @dex/core because the API and
        * the CLI validate with the same schemas. Core stays language-agnostic — a package
