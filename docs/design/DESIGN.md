@@ -5,6 +5,12 @@
 > paralelo + 3 crítica adversarial, 24 hallazgos aplicados) y sintetizado/actualizado en sesión.
 > **Material fuente**: `research/` (prior-art, domain-model, capture, architecture, ui, critiques).
 > Producto: **Dex** · CLI: `dex` · paquetes: `@dex/*` · repo: `~/Documents/workspace/personal/dex`.
+>
+> **Enmendado (2026-12-04)**: dex se reorienta alrededor de la unidad de trabajo (ticket de
+> ADO en Atlax, slug del harness en lo personal) y de la consulta de contexto al empezar cada
+> trabajo. Ver [propuestas/2026-12-03-dex-por-ticket.md](propuestas/2026-12-03-dex-por-ticket.md),
+> aprobada por el operador. Cada sección afectada se reescribe en la PR que implementa su
+> cambio; hasta entonces, donde este documento y la propuesta discrepen, manda la propuesta.
 
 ---
 
@@ -443,6 +449,14 @@ dark mode por tokens semánticos con variantes `dark:` explícitas en badges (go
       log del job antes de declararlo — el seed crea el usuario, las cuatro suites SQL
       pasan y `test:embeds` ejecuta 7 pruebas contra PostgREST, que es lo contrario de un
       salto silencioso.
+- [x] **Rediseño alrededor de la unidad de trabajo** (2026-12-04): propuesta aprobada en
+      [propuestas/2026-12-03-dex-por-ticket.md](propuestas/2026-12-03-dex-por-ticket.md).
+      Se arranca con la base de datos vacía (no se rescatan las 28 decisiones del Postgres de
+      linux-dev) y dex vive de momento solo en local, en el Mac mini. Una prueba simulada del
+      flujo confirmó contra el código dos defectos que la propuesta corrige: `supersede_decision`
+      sustituye al predecesor aunque el sucesor sea un borrador, y el esquema no guarda el origen
+      de una decisión (`captured_via` es el canal).
+- [ ] **Implementar la propuesta**, en el orden de su apartado F: C7 y C6, C1, C3 y C4, C2, C5.
 - [ ] **Los 6 hallazgos de seguridad de casara aplazados el 09-07** siguen sin revisar: su
       condición de revisión venció y por eso Salud abre con 3 deudas vencidas. Es
       contenido, no código.
