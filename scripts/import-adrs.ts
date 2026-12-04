@@ -9,7 +9,10 @@
  *
  * Usage:
  *   SUPABASE_URL=… SUPABASE_SERVICE_ROLE_KEY=… \
- *     bun scripts/import-adrs.ts <workspace-slug> <project-slug> <dir-with-md-files>
+ *     bun scripts/import-adrs.ts <workspace-slug> <project-slug> <dir-with-md-files> [--work-item <id>]
+ *
+ * Unit of work: in a `slug` project each ADR is tied to `adr-<file name>` unless
+ * --work-item is given; in an Azure DevOps project --work-item is required.
  *   bun scripts/import-adrs.ts --dry-run <dir-with-md-files>
  */
 import { readdir } from "node:fs/promises";
@@ -154,6 +157,23 @@ export function parseAdr(md: string, fallbackDate: Date): ParsedAdr | null {
   };
 }
 
+/**
+ * The unit of work an imported ADR is tied to in a `slug` project: the file name, kebab-cased
+ * and prefixed, so `0003-Use Postgres.md` becomes `adr-0003-use-postgres`. An ADR is its own
+ * unit of work — it was written once, for one decision — and the file name is the only
+ * identifier it carries. Azure DevOps projects take an explicit work item instead (see run).
+ */
+export function adrWorkUnit(fileName: string): string {
+  const base = fileName
+    .replace(/\.md$/i, "")
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return `adr-${base || "unnamed"}`.slice(0, 100).replace(/-+$/, "");
+}
+
 async function markdownFiles(dir: string): Promise<string[]> {
   return (await readdir(dir)).filter((f) => f.endsWith(".md")).sort();
 }
@@ -196,7 +216,13 @@ async function dryRun(dir: string) {
   }
 }
 
-async function run(wsSlug: string, projectSlug: string, dir: string, key: string) {
+async function run(
+  wsSlug: string,
+  projectSlug: string,
+  dir: string,
+  key: string,
+  workItem: string | undefined,
+) {
   const db = createClient(url, key, { auth: { persistSession: false } });
   const { data: ws } = await db.from("workspace").select("id").eq("slug", wsSlug).maybeSingle();
   if (!ws) {
@@ -205,7 +231,7 @@ async function run(wsSlug: string, projectSlug: string, dir: string, key: string
   }
   const { data: project } = await db
     .from("project")
-    .select("id")
+    .select("id, work_unit_kind")
     .eq("workspace_id", ws.id)
     .eq("slug", projectSlug)
     .maybeSingle();
@@ -213,6 +239,17 @@ async function run(wsSlug: string, projectSlug: string, dir: string, key: string
     console.error(`project "${projectSlug}" not found`);
     process.exit(1);
   }
+  // Every accepted decision needs a unit of work. In an Azure DevOps project there is no
+  // way to guess the work item from an ADR file, so it has to be given; checking before the
+  // first insert keeps a bad call from leaving half an import behind.
+  if (project.work_unit_kind === "azure_devops" && !workItem) {
+    console.error(
+      `project "${projectSlug}" ties decisions to Azure DevOps work items: pass --work-item <id>`,
+    );
+    process.exit(2);
+  }
+  const unitFor = (fileName: string) =>
+    project.work_unit_kind === "azure_devops" ? workItem : (workItem ?? adrWorkUnit(fileName));
   const { data: owner } = await db
     .from("workspace_member")
     .select("user_id")
@@ -261,6 +298,7 @@ async function run(wsSlug: string, projectSlug: string, dir: string, key: string
         tags: ["adr-import"],
         captured_via: "cli",
         created_by: owner.user_id,
+        work_unit_ref: unitFor(name),
       })
       .select("id, number")
       .single();
@@ -327,6 +365,11 @@ async function run(wsSlug: string, projectSlug: string, dir: string, key: string
 if (import.meta.main) {
   const args = process.argv.slice(2);
   const isDryRun = args.includes("--dry-run");
+  // --work-item takes a value: pull the pair out before reading positionals, or the id
+  // would be taken for the directory.
+  const workItemAt = args.indexOf("--work-item");
+  const workItem = workItemAt >= 0 ? args[workItemAt + 1] : undefined;
+  if (workItemAt >= 0) args.splice(workItemAt, 2);
   const positional = args.filter((a) => !a.startsWith("--"));
   const [wsSlug, projectSlug, dir] = positional;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -342,11 +385,11 @@ if (import.meta.main) {
   } else {
     if (!(key && wsSlug && projectSlug && dir)) {
       console.error(
-        "usage: SUPABASE_SERVICE_ROLE_KEY=… bun scripts/import-adrs.ts <workspace> <project> <dir>\n" +
+        "usage: SUPABASE_SERVICE_ROLE_KEY=… bun scripts/import-adrs.ts <workspace> <project> <dir> [--work-item <id>]\n" +
           "       bun scripts/import-adrs.ts --dry-run <dir>",
       );
       process.exit(2);
     }
-    await run(wsSlug, projectSlug, dir, key);
+    await run(wsSlug, projectSlug, dir, key, workItem);
   }
 }

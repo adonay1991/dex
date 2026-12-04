@@ -1492,6 +1492,9 @@ for (const spec of specs) {
       review_by: spec.reviewBy,
       captured_via: "cli",
       created_by: actorId,
+      // Same reasoning as backfill-casara.ts: the real work items are not on file, so the
+      // seed keeps the `slug` kind and each decision uses its own key as unit of work.
+      work_unit_ref: spec.key,
     })
     .select("id, number")
     .single();

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { parseAdr } from "./import-adrs";
+import { adrWorkUnit, parseAdr } from "./import-adrs";
 
 // Verbatim copy of casara `docs/adr/012-dual-auth.md`. The 18 real ADRs are written in
 // Spanish (Contexto / Decisión / Evidencia / Consecuencias) with the status as a bold
@@ -182,5 +182,25 @@ describe("parseAdr — non-ADR files", () => {
 
   test("a file without an H1 is skipped", () => {
     expect(parseAdr("## Decisión\n\nAlgo.", FALLBACK)).toBeNull();
+  });
+});
+
+describe("adrWorkUnit", () => {
+  test("kebab-cases the file name and prefixes it", () => {
+    expect(adrWorkUnit("012-dual-auth.md")).toBe("adr-012-dual-auth");
+    expect(adrWorkUnit("0003-Use Postgres.MD")).toBe("adr-0003-use-postgres");
+  });
+
+  test("drops accents instead of splitting on them", () => {
+    expect(adrWorkUnit("005-Autenticación dual.md")).toBe("adr-005-autenticacion-dual");
+  });
+
+  test("always yields a slug the database accepts", () => {
+    const slug = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+    for (const name of ["---.md", "ADR__7__  Ñandú.md", `${"x".repeat(200)}.md`]) {
+      const unit = adrWorkUnit(name);
+      expect(unit).toMatch(slug);
+      expect(unit.length).toBeLessThanOrEqual(100);
+    }
   });
 });
