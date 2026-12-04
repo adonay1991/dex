@@ -205,9 +205,12 @@ begin
   where from_decision_id = v_succ and to_decision_id = v_pred and relation_type = 'supersedes';
   if n <> 1 then raise exception 'supersedes relation missing'; end if;
 
-  -- posthumous consequence is recordable; status untouched
+  -- posthumous consequence is recordable; status untouched. Dated with now(), never a fixed
+  -- date: supersede_decision stamps the predecessor's `superseded` event with now(), so a
+  -- fixed "later" date stops being later as soon as the calendar passes it (it did: the
+  -- 2026-09-01 below turned this suite red on 2026-12-04).
   insert into public.decision_event (decision_id, workspace_id, event_type, occurred_at)
-  values (v_pred, v_ws, 'consequence_observed', '2026-08-01T00:00:00Z');
+  values (v_pred, v_ws, 'consequence_observed', now());
   select status into v_status from public.decision where id = v_pred;
   if v_status <> 'superseded' then raise exception 'posthumous consequence must not transition'; end if;
 
@@ -222,7 +225,7 @@ begin
   -- PRESENT-dated transitional on terminal is rejected: create a successor instead
   begin
     insert into public.decision_event (decision_id, workspace_id, event_type, occurred_at)
-    values (v_pred, v_ws, 'decided', '2026-09-01T00:00:00Z');
+    values (v_pred, v_ws, 'decided', now());
     raise exception 'present-dated transition on terminal must be rejected';
   exception when check_violation then null;
   end;
